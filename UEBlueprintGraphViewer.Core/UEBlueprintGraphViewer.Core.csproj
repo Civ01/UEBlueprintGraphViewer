@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    UI-free core of UEBlueprintGraphViewer (decompiler, control flow, nodes, macros, layout) as a library, for hosts
+    such as FModel. It compiles the app's own source files in place, so nothing moves and the Avalonia app project is
+    untouched (upstream merges stay conflict-free). The app keeps compiling its own copy; the two never reference each
+    other.
+
+    CUE4Parse: a host sets CUE4ParseDir (FModel does in its Directory.Build.props) to build against its own copy.
+    Otherwise this repo's submodule is used.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <RootNamespace>UEBlueprintGraphViewer</RootNamespace>
+    <AssemblyName>UEBlueprintGraphViewer.Core</AssemblyName>
+    <!-- Same warnings as the app; the shared sources aren't ours to clean up. -->
+    <NoWarn>$(NoWarn);CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8619;CS8620;CS8625;CS8629;CS8714;CS0618;CS1998;CS0168;CS0219</NoWarn>
+    <AppSrc>$(MSBuildThisFileDirectory)..\UEBlueprintGraphViewer\</AppSrc>
+    <CUE4ParseDir Condition="'$(CUE4ParseDir)' == ''">$(MSBuildThisFileDirectory)..\CUE4Parse\</CUE4ParseDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(AppSrc)Assets\**\*.cs" LinkBase="Assets" />
+    <Compile Include="$(AppSrc)Comparing\**\*.cs" LinkBase="Comparing" />
+    <Compile Include="$(AppSrc)ControlFlow\**\*.cs" LinkBase="ControlFlow" />
+    <Compile Include="$(AppSrc)Decompiler\**\*.cs" LinkBase="Decompiler" />
+    <Compile Include="$(AppSrc)Engine\**\*.cs" LinkBase="Engine" />
+    <Compile Include="$(AppSrc)Nodes\**\*.cs" LinkBase="Nodes" />
+    <Compile Include="$(AppSrc)ParamMappings\**\*.cs" LinkBase="ParamMappings" />
+    <Compile Include="$(AppSrc)BPGraph.cs;$(AppSrc)GraphJson.cs;$(AppSrc)Settings.cs" />
+    <!-- Built-in macro graphs (loops, DoOnce, FlipFlop...), so hosts don't depend on a working directory. -->
+    <EmbeddedResource Include="$(AppSrc)Macros\*.json" LogicalName="UEBlueprintGraphViewer.Macros.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- MSAGL is only used when Settings.IsMSAGL is on (off by default); kept so BPGraph.cs compiles unchanged. -->
+    <PackageReference Include="AutomaticGraphLayout" Version="1.1.12" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <ProjectReference Include="$(CUE4ParseDir)CUE4Parse\CUE4Parse.csproj" />
+  </ItemGroup>
+</Project>
