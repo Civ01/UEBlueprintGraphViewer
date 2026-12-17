@@ -19,6 +19,12 @@
     <CUE4ParseDir Condition="'$(CUE4ParseDir)' == ''">$(MSBuildThisFileDirectory)..\CUE4Parse\</CUE4ParseDir>
   </PropertyGroup>
 
+  <!-- FModel reads node details (e.g. K2Node_CallFunction.FunctionName/OuterName) for its tooltips; those node types are internal. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="FModel" />
+    <InternalsVisibleTo Include="FModel.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <Compile Include="$(AppSrc)Assets\**\*.cs" LinkBase="Assets" />
     <Compile Include="$(AppSrc)Comparing\**\*.cs" LinkBase="Comparing" />
