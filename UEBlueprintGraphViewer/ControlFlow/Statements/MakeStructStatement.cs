@@ -1,4 +1,4 @@
-﻿using CUE4Parse.UE4.Kismet;
+using CUE4Parse.UE4.Kismet;
 using System.Collections.Generic;
 using CUE4Parse.Utils;
 using UEBlueprintGraphViewer.Decompiler;
@@ -21,16 +21,23 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             string structName = firstStructVar.PinType.PinSubCategoryObject.SubstringAfterLast('.');
 
             List<GraphPin> structMembersPin = [];
+            List<string> memberNames = [];
 
-            while (IsThisMakeStructSetter(structVarName, out string propName, out KismetExpression? assignment))
+            while (IsThisMakeStructSetter(structVarName, out string propName, out KismetExpression? assignment, out EX_StructMemberContext? member))
             {
                 GraphPin memberPin = Context.Decompiler.ArgToPin(assignment!, propName);
                 structMembersPin.Add(memberPin);
+                memberNames.Add(ToName(member!.Property));
                 Context.MarkAsParsed();
                 Context.BlockIndex++;
             }
 
-            K2Node_MakeStruct node = new K2Node_MakeStruct(structName, structMembersPin, _firstInstr);
+            K2Node_MakeStruct node = new K2Node_MakeStruct(structName, structMembersPin, _firstInstr)
+            {
+                StructPath = firstStructVar.PinType.PinSubCategoryObject,
+                MemberNames = memberNames,
+            };
+            node.Output[0].PinType = firstStructVar.PinType;
             Context.AddNode(node);
             Context.LocalVars.Create(structVarName, node.GetFirstOutputParam()!);
         }
@@ -42,9 +49,9 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             return true;
         }
 
-        private bool IsThisMakeStructSetter(string structVarName, out string propName, out KismetExpression? assignment)
+        private bool IsThisMakeStructSetter(string structVarName, out string propName, out KismetExpression? assignment, out EX_StructMemberContext? member)
         {
-            return ParseStructSetter(Context.GetInstr(), out string structName, out propName, out assignment, out _) &&
+            return ParseStructSetter(Context.GetInstr(), out string structName, out propName, out assignment, out member) &&
                 structName == structVarName;
         }
 
