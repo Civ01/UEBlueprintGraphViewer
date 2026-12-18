@@ -1,4 +1,4 @@
-﻿using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Objects.UObject;
 using System;
 using System.Linq;
@@ -34,6 +34,15 @@ namespace UEBlueprintGraphViewer.Engine
         public override string ToString()
         {
             return $"{PinType.ContainerType} {PinType.PinCategory} {Name}";
+        }
+
+        /// <summary>A copy under another name and flags (stand-in parameters of an unresolved function).</summary>
+        public PropertyData Renamed(string name, EPropertyFlags flags)
+        {
+            var copy = (PropertyData) MemberwiseClone();
+            copy.Name = name;
+            copy.Flags = flags;
+            return copy;
         }
 
         public bool IsFunctionParam()

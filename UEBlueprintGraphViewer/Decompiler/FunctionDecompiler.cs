@@ -786,9 +786,12 @@ namespace UEBlueprintGraphViewer.Decompiler
             {
                 case EX_FinalFunction finalFunc: // also EX_CallMath
                     {
-                        var func = FindFunctionInAsset(finalFunc.StackNode.ResolvedObject.Outer.Load(), finalFunc.StackNode.ResolvedObject.Outer.GetPathName(),finalFunc.StackNode.Name);
+                        var funcOuter = finalFunc.StackNode.ResolvedObject?.Outer;
+                        var func = TryFindFunction(() => FindFunctionInAsset(funcOuter?.Load(), funcOuter?.GetPathName() ?? "", finalFunc.StackNode.Name));
+                        if (func == null)
+                            return UnresolvedCall(finalFunc.StackNode.Name, funcOuter?.GetPathName() ?? "?", finalFunc.Parameters, instr, finalFunc is EX_CallMath);
 
-                        List<GraphPin> parms = ParseArgs(finalFunc.Parameters, func!.Params);
+                        List<GraphPin> parms = ParseArgs(finalFunc.Parameters, func.Params);
 
                         if (finalFunc is EX_CallMath &&
                             finalFunc.Parameters.Length == 2 &&
@@ -816,9 +819,11 @@ namespace UEBlueprintGraphViewer.Decompiler
                             targetConstPathName = targetConst!.GetPathName();
                         }
 
-                        FunctionData? func = FindFunctionInAsset(targetConst, targetConstPathName, funcName);
-                        
-                        List<GraphPin> parms = ParseArgs(virtualFunc.Parameters, func!.Params);
+                        FunctionData? func = TryFindFunction(() => FindFunctionInAsset(targetConst, targetConstPathName, funcName));
+                        if (func == null)
+                            return UnresolvedCall(funcName, targetConst.GetPathName(), virtualFunc.Parameters, instr, false);
+
+                        List<GraphPin> parms = ParseArgs(virtualFunc.Parameters, func.Params);
 
                         return new K2Node_CallFunction(funcName, targetConst.GetPathName(), parms, instr, func.IsPure);
                     }
@@ -947,6 +952,46 @@ namespace UEBlueprintGraphViewer.Decompiler
             }
         }
         
+        private static FunctionData? TryFindFunction(Func<FunctionData?> find)
+        {
+            try { return find(); }
+            catch (DecompilerException) { return null; } // not in the mappings
+        }
+
+        /// <summary>
+        /// A call whose function isn't in the archives or the mappings (e.g. a library from another mod). Its outputs
+        /// are the compiler's <c>CallFunc_{Function}_{Param}</c> temporaries, which give their names and types; inputs keep
+        /// their order but not their names; a trailing self is a function library's hidden world context.
+        /// </summary>
+        private BPNode UnresolvedCall(string funcName, string outerPath, KismetExpression[] parameters, KismetExpression instr, bool pure)
+        {
+            _result.AddProblem($"Function {funcName} not found in {outerPath}: its pins are inferred from the call (input names unknown)", null, false);
+
+            var prefix = $"CallFunc_{funcName}_";
+            List<GraphPin> parms = [];
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                var arg = parameters[i];
+                if (arg is EX_LocalVariable or EX_LocalOutVariable && VarInstrToName(arg) is { } varName && varName.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    var local = VarInstrToProperty(arg, GlobalContext);
+                    var outName = varName[prefix.Length..];
+                    var flags = EPropertyFlags.Parm | EPropertyFlags.OutParm | (outName == "ReturnValue" ? EPropertyFlags.ReturnParm : 0);
+                    var outPin = new GraphPin(outName, EEdGraphPinDirection.EGPD_Output, local.PinType) { Property = local.Renamed(outName, flags) };
+                    LocalVars.Create(varName, outPin);
+                    parms.Add(outPin);
+                    continue;
+                }
+
+                var worldContext = i == parameters.Length - 1 && arg is EX_Self && i > 0;
+                var inPin = ArgToPin(arg, worldContext ? "__WorldContext" : $"Param{i}");
+                if (worldContext) inPin.HidePin();
+                parms.Add(inPin);
+            }
+
+            return new K2Node_CallFunction(funcName, outerPath, parms, instr, pure);
+        }
+
         private FunctionData? FindFunctionInAsset(UObject? obj, string pathName, string funcName)
         {
             if (obj is UScriptClass || (obj is null && pathName.Starts("/Script/")))
