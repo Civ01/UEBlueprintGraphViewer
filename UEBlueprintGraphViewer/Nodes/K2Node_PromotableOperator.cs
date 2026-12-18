@@ -7,8 +7,13 @@ namespace UEBlueprintGraphViewer.Nodes
 {
     internal class K2Node_PromotableOperator : BPNode
     {
+        /// <summary>Math function behind the operator (e.g. Add_VectorVector) and its owner class path.</summary>
+        public string FunctionName;
+        public string OuterName = "";
+
         public K2Node_PromotableOperator(string FuncName, List<GraphPin> Parms, KismetExpression Instr) : base(FuncName, Instr)
         {
+            FunctionName = FuncName;
             HeaderHidden = true;
             ShowNameAsBody = true;
             

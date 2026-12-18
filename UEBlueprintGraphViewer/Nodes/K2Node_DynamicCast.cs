@@ -11,6 +11,8 @@ namespace UEBlueprintGraphViewer.Nodes
         public GraphPin ObjectPin;
         public GraphPin AsObjectPin;
         public string ClassName;
+        /// <summary>Full path of the target class (e.g. /Script/Engine.Character), when it resolves.</summary>
+        public string ClassPath = "";
         
         public K2Node_DynamicCast(GraphPin ObjectPin, GraphPin AsObjectPin, string ClassName, KismetExpression Instr, bool IsInterface = false) : base($"Cast To {ClassName}", Instr)
         {

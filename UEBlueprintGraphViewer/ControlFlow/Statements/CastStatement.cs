@@ -92,8 +92,9 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             Context.LocalVars.Create(var.Name, asObjectPin);
 
             string className = PackageIndexToName(cast.ClassPtr);
-            
-            return cast switch
+            string classPath = cast.ClassPtr?.ResolvedObject?.GetPathName() ?? "";
+
+            K2Node_DynamicCast node = cast switch
             {
                 EX_CrossInterfaceCast or // ??
                 EX_ObjToInterfaceCast => new K2Node_DynamicCast(objectPin, asObjectPin, className, _startInstr, true),
@@ -102,6 +103,8 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
                 EX_MetaCast => new K2Node_ClassDynamicCast(objectPin, asObjectPin, className, _startInstr),
                 _ => throw new DecompilerException($"Unknown cast instruction type - {cast.GetType()}", Context),
             };
+            node.ClassPath = classPath;
+            return node;
         }
         
         public static bool CheckAndDecompile(KismetExpression expr, DecompilerContext context)

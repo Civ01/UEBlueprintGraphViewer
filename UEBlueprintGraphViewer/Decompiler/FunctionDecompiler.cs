@@ -749,7 +749,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                                 or "/Script/Engine.KismetSystemLibrary"
                                 or "/Script/Engine.InputDeviceLibrary" &&
                             PromotableOperators.Any(o => func.Name.Starts($"{o.Key}_")))
-                            return new K2Node_PromotableOperator(func.Name, parms, instr);
+                            return new K2Node_PromotableOperator(func.Name, parms, instr) { OuterName = func.Outer.Name };
 
                         if (func.Outer.Name == "/Script/Engine.KismetArrayLibrary" && func.Name.Starts("Array_"))
                             return new K2Node_CallArrayFunction(func, parms, instr, func.IsPure);
