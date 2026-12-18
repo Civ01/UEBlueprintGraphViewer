@@ -812,8 +812,8 @@ namespace UEBlueprintGraphViewer.Decompiler
                     {
                         string funcName = virtualFunc.VirtualFunctionName.ToString();
 
-                        // if not specified then target is self
-                        if (targetConst == null)
+                        // if not specified then target is self (a path without an object: a class that isn't in the archives)
+                        if (targetConst == null && string.IsNullOrEmpty(targetConstPathName))
                         {
                             targetConst = GlobalContext.CurrentAsset.GeneratedClass;
                             targetConstPathName = targetConst!.GetPathName();
@@ -821,11 +821,11 @@ namespace UEBlueprintGraphViewer.Decompiler
 
                         FunctionData? func = TryFindFunction(() => FindFunctionInAsset(targetConst, targetConstPathName, funcName));
                         if (func == null)
-                            return UnresolvedCall(funcName, targetConst.GetPathName(), virtualFunc.Parameters, instr, false);
+                            return UnresolvedCall(funcName, targetConst?.GetPathName() ?? targetConstPathName ?? "?", virtualFunc.Parameters, instr, false);
 
                         List<GraphPin> parms = ParseArgs(virtualFunc.Parameters, func.Params);
 
-                        return new K2Node_CallFunction(funcName, targetConst.GetPathName(), parms, instr, func.IsPure);
+                        return new K2Node_CallFunction(funcName, targetConst?.GetPathName() ?? targetConstPathName!, parms, instr, func.IsPure);
                     }
                 case EX_CallMulticastDelegate callDelegate:
                     {
@@ -884,8 +884,17 @@ namespace UEBlueprintGraphViewer.Decompiler
                         {
                             if (context.ObjectExpression is EX_ObjectConst objConst)
                             {
-                                target = objConst.Value.ResolvedObject.Class.Load();
-                                targetPath = objConst.Value.ResolvedObject.Class.GetPathName();
+                                var constObject = objConst.Value?.ResolvedObject;
+                                if (constObject?.Class != null)
+                                {
+                                    target = constObject.Class.Load();
+                                    targetPath = constObject.Class.GetPathName();
+                                }
+                                else if (constObject?.GetPathName() is { } objectPath)
+                                {
+                                    // Not in the archives (e.g. another mod's library): its class is named after the CDO.
+                                    targetPath = objectPath.Replace(".Default__", ".", StringComparison.Ordinal);
+                                }
                             }
                             contextPin.HidePin();
                         }
