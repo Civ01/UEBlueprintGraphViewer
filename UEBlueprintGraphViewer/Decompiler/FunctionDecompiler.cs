@@ -890,7 +890,9 @@ namespace UEBlueprintGraphViewer.Decompiler
                                     target = constObject.Class.Load();
                                     targetPath = constObject.Class.GetPathName();
                                 }
-                                else if (constObject?.GetPathName() is { } objectPath)
+                                // A class import from a package that isn't loaded can come back as a bare name.
+                                if ((targetPath == null || !targetPath.StartsWith('/')) && target == null && constObject?.GetPathName() is { } objectPath
+                                    && objectPath.Contains(".Default__", StringComparison.Ordinal))
                                 {
                                     // Not in the archives (e.g. another mod's library): its class is named after the CDO.
                                     targetPath = objectPath.Replace(".Default__", ".", StringComparison.Ordinal);
