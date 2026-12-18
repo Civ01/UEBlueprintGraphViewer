@@ -876,6 +876,14 @@ namespace UEBlueprintGraphViewer.Decompiler
                         LocalVars.Create(assignProp.Name, node.GetFirstOutputParam()!);
                         return node;
                     }
+                case EX_SetSet setSet:
+                    {
+                        PropertyData assignProp = VarInstrToProperty(setSet.SetProperty, GlobalContext);
+                        List<GraphPin> elements = [.. setSet.Elements.Select(o => ArgToPin(o))];
+                        K2Node_MakeSet node = new K2Node_MakeSet(elements, assignProp.PinType, instr);
+                        LocalVars.Create(assignProp.Name, node.GetFirstOutputParam()!);
+                        return node;
+                    }
                 case EX_SetMap setMap:
                     {
                         PropertyData assignProp = VarInstrToProperty(setMap.MapProperty, GlobalContext);
