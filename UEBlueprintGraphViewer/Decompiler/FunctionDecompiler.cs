@@ -821,11 +821,11 @@ namespace UEBlueprintGraphViewer.Decompiler
 
                         FunctionData? func = TryFindFunction(() => FindFunctionInAsset(targetConst, targetConstPathName, funcName));
                         if (func == null)
-                            return UnresolvedCall(funcName, targetConst?.GetPathName() ?? targetConstPathName ?? "?", virtualFunc.Parameters, instr, false);
+                            return UnresolvedCall(funcName, PreferFullPath(targetConstPathName, targetConst), virtualFunc.Parameters, instr, false);
 
                         List<GraphPin> parms = ParseArgs(virtualFunc.Parameters, func.Params);
 
-                        return new K2Node_CallFunction(funcName, targetConst?.GetPathName() ?? targetConstPathName!, parms, instr, func.IsPure);
+                        return new K2Node_CallFunction(funcName, PreferFullPath(targetConstPathName, targetConst), parms, instr, func.IsPure);
                     }
                 case EX_CallMulticastDelegate callDelegate:
                     {
@@ -896,7 +896,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                                 if ((targetPath == null || !targetPath.StartsWith('/')) && constObject?.GetPathName() is { } objectPath
                                     && objectPath.Contains(".Default__", StringComparison.Ordinal))
                                 {
-                                    if (target is not UClass) target = null;
+                                    // A placeholder class for the missing import carries only its name; keep it for lookups, use the full path.
                                     // Not in the archives (e.g. another mod's library): its class is named after the CDO.
                                     targetPath = objectPath.Replace(".Default__", ".", StringComparison.Ordinal);
                                 }
@@ -966,6 +966,14 @@ namespace UEBlueprintGraphViewer.Decompiler
             }
         }
         
+        /// <summary>The object's path, unless it's a bare name and the given path is a full one.</summary>
+        private static string PreferFullPath(string? path, UObject? obj)
+        {
+            var objectPath = obj?.GetPathName();
+            if (!string.IsNullOrEmpty(path) && path.StartsWith('/') && (objectPath == null || !objectPath.StartsWith('/'))) return path;
+            return objectPath ?? path ?? "?";
+        }
+
         private static FunctionData? TryFindFunction(Func<FunctionData?> find)
         {
             try { return find(); }
