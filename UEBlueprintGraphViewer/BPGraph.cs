@@ -1,4 +1,4 @@
-﻿using Microsoft.Msagl.Core.Geometry.Curves;
+using Microsoft.Msagl.Core.Geometry.Curves;
 using Microsoft.Msagl.Core.Layout;
 using Microsoft.Msagl.Core.Routing;
 using Microsoft.Msagl.Layout.Layered;
@@ -821,8 +821,10 @@ namespace UEBlueprintGraphViewer
 
             bool TypesEqual(BPNode a, BPNode b)
             {
+                // Call titles carry the owning class since the jmap rework ("IsValid (KismetSystemLibrary)"), while
+                // stored patterns have the bare function name.
                 if (a.NodeType != b.NodeType ||
-                    a.Name != b.Name ||
+                    (a.Name != b.Name && !(b is K2Node_CallFunction call && a.Name == call.FunctionName)) ||
                     a.Input.Count > b.Input.Count ||
                     a.Output.Count > b.Output.Count)
                     return false;
