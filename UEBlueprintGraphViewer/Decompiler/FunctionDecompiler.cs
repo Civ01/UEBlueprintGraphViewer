@@ -1,4 +1,4 @@
-﻿using CUE4Parse.UE4.Kismet;
+using CUE4Parse.UE4.Kismet;
 using CUE4Parse.UE4.Objects.UObject;
 using System;
 using System.Collections.Generic;
@@ -36,6 +36,43 @@ namespace UEBlueprintGraphViewer.Decompiler
             GlobalContext = globalContext;
         }
         
+        /// <summary>
+        /// Fills the component's class, the class declaring the delegate and its signature, so the editor node can be
+        /// rebuilt. Missing data (component from an unmapped parent, delegate not in the mappings) leaves fields null.
+        /// </summary>
+        private void ResolveComponentBinding(K2Node_ComponentBoundEvent node, ComponentDelegateData data)
+        {
+            node.ComponentName = data.ComponentName;
+            node.DelegateName = data.DelegateName;
+            try
+            {
+                var asset = GlobalContext.CurrentAsset;
+                var component = asset.LoadedProperties.GetValueOrDefault(data.ComponentName)
+                                ?? asset.ParentProperties.Find(p => string.Equals(p.Name, data.ComponentName, StringComparison.OrdinalIgnoreCase));
+                if (component == null && GlobalContext.Game.Jmap is { } mappings)
+                {
+                    for (var parent = mappings.GetObjectData(asset.SuperStruct); parent != null && component == null; parent = parent.SuperStruct)
+                        component = parent.Properties.GetValueOrDefault(data.ComponentName);
+                }
+                var componentClass = component?.PinType.PinSubCategoryObject;
+                if (string.IsNullOrEmpty(componentClass) || componentClass == "None") return;
+                node.ComponentClass = componentClass;
+
+                for (var cls = GlobalContext.Game.Jmap?.GetObjectData(componentClass); cls != null; cls = cls.SuperStruct)
+                {
+                    if (cls.Properties.GetValueOrDefault(data.DelegateName) is not { } del) continue;
+                    node.DelegateOwnerClass = del.Owner;
+                    node.SignatureFunction = string.IsNullOrEmpty(del.DelegateSignatureFunction) ? null : del.DelegateSignatureFunction;
+                    node.SignatureOuter = string.IsNullOrEmpty(del.DelegateSignatureObjectPath) ? null : del.DelegateSignatureObjectPath;
+                    break;
+                }
+            }
+            catch (Exception)
+            {
+                // Optional data: the graph is still complete without it.
+            }
+        }
+
         public FunctionDecompiler(Asset asset, GameSettings game, UFunction func)
         {
             GlobalContext = new(asset, game, func);
@@ -201,7 +238,9 @@ namespace UEBlueprintGraphViewer.Decompiler
             {
                 UFunction func = GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == data.FunctionName)!;
                 LocalVariablesStorage localVars = GetEventParamPins(func);
-                BPNode entryNode = new K2Node_ComponentBoundEvent(func.Name, $"{data.DelegateName} ({data.ComponentName})", localVars.GetLocalPins(), null);
+                var boundEvent = new K2Node_ComponentBoundEvent(func.Name, $"{data.DelegateName} ({data.ComponentName})", localVars.GetLocalPins(), null);
+                ResolveComponentBinding(boundEvent, data);
+                BPNode entryNode = boundEvent;
                 Graph.AddNode(entryNode);
                 foreach (var tempVar in tempVars.GetLocalVars())
                     localVars.Create(tempVar.VarName, tempVar.ParamPin);
@@ -240,6 +279,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                             new K2Node_InputKey(func.Name, data.Name, localVars.GetLocalPins(), null),
                         _ => throw new ArgumentOutOfRangeException()
                     };
+                    if (entryNode is K2Node_EnhancedInputAction enhanced) enhanced.InputActionPath = data.InputActionPath;
                     Graph.AddNode(entryNode);
                     inputEventEntries.Add(data.Name, entryNode);
                 }

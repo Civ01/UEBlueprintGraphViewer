@@ -1,4 +1,4 @@
-﻿using CUE4Parse.UE4.Assets;
+using CUE4Parse.UE4.Assets;
 using CUE4Parse.UE4.Kismet;
 using CUE4Parse.UE4.Objects.Engine;
 using CUE4Parse.UE4.Objects.UObject;
@@ -215,6 +215,9 @@ namespace UEBlueprintGraphViewer.Assets
                     foreach (var eventInfo in GetPropsValues<FScriptStruct>(eventsArray).Select(o => o.StructType).OfType<FStructFallback>())
                     {
                         string funcName = GetPropValueName(eventInfo, "FunctionNameToBind");
+                        string? inputActionPath = eventType == InputEventType.EnhancedInputAction
+                            ? GetPropValue<FPackageIndex>(eventInfo, "InputAction")?.ResolvedObject?.GetPathName()
+                            : null;
                         
                         string name = eventType switch
                         {
@@ -266,7 +269,8 @@ namespace UEBlueprintGraphViewer.Assets
                                 throw new ArgumentOutOfRangeException();
                         }
                         
-                        result.Add(new() { Name = name, FunctionName = funcName, PinType = pinType, Type = eventType});
+                        result.Add(new() { Name = name, FunctionName = funcName,
+                            InputActionPath = inputActionPath, PinType = pinType, Type = eventType});
                     }
                 }
 

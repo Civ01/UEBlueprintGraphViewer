@@ -1,4 +1,4 @@
-﻿using System.Collections.Frozen;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using CUE4Parse.UE4.Assets.Exports;
 using UEBlueprintGraphViewer.Nodes;
@@ -239,6 +239,8 @@ namespace UEBlueprintGraphViewer.Engine
     {
         public string Name;
         public string FunctionName;
+        /// <summary>Enhanced Input only: object path of the InputAction asset.</summary>
+        public string? InputActionPath;
         public InputEventPinType PinType;
         public InputEventType Type;
     }

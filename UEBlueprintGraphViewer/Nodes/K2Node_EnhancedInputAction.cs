@@ -1,4 +1,4 @@
-﻿using CUE4Parse.UE4.Kismet;
+using CUE4Parse.UE4.Kismet;
 using System.Collections.Generic;
 using UEBlueprintGraphViewer.Engine;
 using static UEBlueprintGraphViewer.Engine.EngineBPData;
@@ -14,6 +14,8 @@ namespace UEBlueprintGraphViewer.Nodes
         public GraphPin Canceled;
         public GraphPin Completed;
         public readonly string InputAction;
+        /// <summary>Object path of the InputAction asset, when the binding names one.</summary>
+        public string? InputActionPath;
         
         public K2Node_EnhancedInputAction(string funcName, string action, List<GraphPin> parms, KismetExpression? instr) : base(funcName, parms,
             instr)
