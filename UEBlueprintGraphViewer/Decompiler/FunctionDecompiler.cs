@@ -670,7 +670,9 @@ namespace UEBlueprintGraphViewer.Decompiler
         {
             if (ParseConstExpr(ex, GlobalContext.Game, out string value, out GraphPinType pinType))
             {
-                return new GraphPin(newPinName, value, EEdGraphPinDirection.EGPD_Input, pinType);
+                var constPin = new GraphPin(newPinName, value, EEdGraphPinDirection.EGPD_Input, pinType);
+                if (ex is EX_ObjectConst objectConst) constPin.ObjectPath = objectConst.Value?.ResolvedObject?.GetPathName();
+                return constPin;
             }
 
             GraphPin valueVarPin;

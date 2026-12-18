@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UEBlueprintGraphViewer.Engine;
 using static UEBlueprintGraphViewer.Engine.EngineBPData;
@@ -29,6 +29,8 @@ namespace UEBlueprintGraphViewer.Nodes
         }
 
         public string Value = "";
+        /// <summary>Full object path when <see cref="Value"/> is an object/class constant shown by its short name.</summary>
+        public string? ObjectPath;
 
         public bool IsNameHidden;
         public bool IsHidden { get; private set; }
