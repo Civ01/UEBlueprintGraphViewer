@@ -1,0 +1,722 @@
+{
+  "Name": "Do Once",
+  "Nodes": [
+    {
+      "Name": "Sequence",
+      "NodeType": "K2Node_ExecutionSequence",
+      "LocationX": 0,
+      "LocationY": 0,
+      "NodeWidth": 0,
+      "NodeHeight": 0,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": false,
+      "Input": [
+        {
+          "Guid": "f5f688f5-5dc8-454f-9953-c3f835380e6a",
+          "PinName": "execute",
+          "PinFriendlyName": "execute",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "dec781f6-bcf6-4d55-a904-31ddbdfc6cf5"
+          ]
+        }
+      ],
+      "Output": [
+        {
+          "Guid": "ea00b17c-6163-4351-9ed0-533d831b4f83",
+          "PinName": "Then 0",
+          "PinFriendlyName": "Then 0",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "ad67ece0-c04a-40c7-a372-67a9d789434f"
+          ]
+        },
+        {
+          "Guid": "b1579f89-1281-4642-a682-54ee16e7fa9a",
+          "PinName": "Then 1",
+          "PinFriendlyName": "Then 1",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "4fe54c3c-0d5a-413c-bee7-73bfc52288a5"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Branch",
+      "NodeType": "K2Node_IfThenElse",
+      "LocationX": 0,
+      "LocationY": 0,
+      "NodeWidth": 0,
+      "NodeHeight": 0,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": false,
+      "Input": [
+        {
+          "Guid": "ad67ece0-c04a-40c7-a372-67a9d789434f",
+          "PinName": "execute",
+          "PinFriendlyName": "execute",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "ea00b17c-6163-4351-9ed0-533d831b4f83"
+          ]
+        },
+        {
+          "Guid": "bc1aa0ff-470b-4c3e-a4ad-aca94af1b56d",
+          "PinName": "Condition",
+          "PinFriendlyName": "Condition",
+          "PinType": {
+            "PinSubCategoryObject": "",
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "f3775b99-29b8-4b9b-94e2-8ce63e5e86b9"
+          ]
+        }
+      ],
+      "Output": [
+        {
+          "Guid": "c0f0e9fa-1274-4680-a102-7b29563bdd48",
+          "PinName": "then",
+          "PinFriendlyName": "True",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": []
+        },
+        {
+          "Guid": "9113321f-30dd-4b4a-8c05-76abf687968a",
+          "PinName": "else",
+          "PinFriendlyName": "False",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "c39f5b3e-8fa6-4365-8154-09b89c685b90"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Assign",
+      "NodeType": "K2Node_AssignmentStatement",
+      "LocationX": 0,
+      "LocationY": 0,
+      "NodeWidth": 0,
+      "NodeHeight": 0,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": false,
+      "Input": [
+        {
+          "Guid": "c39f5b3e-8fa6-4365-8154-09b89c685b90",
+          "PinName": "execute",
+          "PinFriendlyName": "execute",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "9113321f-30dd-4b4a-8c05-76abf687968a"
+          ]
+        },
+        {
+          "Guid": "9263642f-e4ec-40ad-893a-6cf13cbbf5fb",
+          "PinName": "Variable",
+          "PinFriendlyName": "Variable",
+          "PinType": {
+            "PinSubCategoryObject": "",
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "f3775b99-29b8-4b9b-94e2-8ce63e5e86b9"
+          ]
+        },
+        {
+          "Guid": "bfc05089-e099-4f69-ae51-41638bdccf30",
+          "PinName": "Value",
+          "PinFriendlyName": "Value",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "true",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": []
+        }
+      ],
+      "Output": [
+        {
+          "Guid": "c705198b-e200-4b8b-8607-e83b40c15398",
+          "PinName": "then",
+          "PinFriendlyName": "then",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "e8696392-3989-4a01-8512-d04841b7b863"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Branch",
+      "NodeType": "K2Node_IfThenElse",
+      "LocationX": 0,
+      "LocationY": 0,
+      "NodeWidth": 0,
+      "NodeHeight": 0,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": false,
+      "Input": [
+        {
+          "Guid": "e8696392-3989-4a01-8512-d04841b7b863",
+          "PinName": "execute",
+          "PinFriendlyName": "execute",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "c705198b-e200-4b8b-8607-e83b40c15398"
+          ]
+        },
+        {
+          "Guid": "e04b47b1-8031-4607-9609-38776eed2bf0",
+          "PinName": "Condition",
+          "PinFriendlyName": "Condition",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "true",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": []
+        }
+      ],
+      "Output": [
+        {
+          "Guid": "5cc92ce1-8230-4e95-b03f-a3dca9ec91a3",
+          "PinName": "then",
+          "PinFriendlyName": "True",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "fcacd3fd-5646-4ec1-b2f8-fc8d0aaab039"
+          ]
+        },
+        {
+          "Guid": "2f870359-ea50-4ed3-a1a5-6ea395f71169",
+          "PinName": "else",
+          "PinFriendlyName": "False",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": []
+        }
+      ]
+    },
+    {
+      "Name": "Assign",
+      "NodeType": "K2Node_AssignmentStatement",
+      "LocationX": 0,
+      "LocationY": 0,
+      "NodeWidth": 0,
+      "NodeHeight": 0,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": false,
+      "Input": [
+        {
+          "Guid": "fcacd3fd-5646-4ec1-b2f8-fc8d0aaab039",
+          "PinName": "execute",
+          "PinFriendlyName": "execute",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "5cc92ce1-8230-4e95-b03f-a3dca9ec91a3"
+          ]
+        },
+        {
+          "Guid": "4c1fc9d9-6ddf-4453-9068-686fffb880b2",
+          "PinName": "Variable",
+          "PinFriendlyName": "Variable",
+          "PinType": {
+            "PinSubCategoryObject": "",
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "80a95383-c368-4a47-a439-82df1c56436b"
+          ]
+        },
+        {
+          "Guid": "e74f46a0-4888-409e-81cf-24f31295fd8f",
+          "PinName": "Value",
+          "PinFriendlyName": "Value",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "true",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": []
+        }
+      ],
+      "Output": [
+        {
+          "Guid": "66d22694-303e-4e94-9eff-ec851e05715d",
+          "PinName": "then",
+          "PinFriendlyName": "then",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": []
+        }
+      ]
+    },
+    {
+      "Name": "Branch",
+      "NodeType": "K2Node_IfThenElse",
+      "LocationX": 0,
+      "LocationY": 0,
+      "NodeWidth": 0,
+      "NodeHeight": 0,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": false,
+      "Input": [
+        {
+          "Guid": "4fe54c3c-0d5a-413c-bee7-73bfc52288a5",
+          "PinName": "execute",
+          "PinFriendlyName": "execute",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "b1579f89-1281-4642-a682-54ee16e7fa9a"
+          ]
+        },
+        {
+          "Guid": "0a49192a-e055-4289-8095-f4abf8d39b75",
+          "PinName": "Condition",
+          "PinFriendlyName": "Condition",
+          "PinType": {
+            "PinSubCategoryObject": "",
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "80a95383-c368-4a47-a439-82df1c56436b"
+          ]
+        }
+      ],
+      "Output": [
+        {
+          "Guid": "1095cd59-0b12-41f2-ad42-16747978412b",
+          "PinName": "then",
+          "PinFriendlyName": "True",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": []
+        },
+        {
+          "Guid": "d7bb8c95-9ede-435e-b2f7-9756f9682e51",
+          "PinName": "else",
+          "PinFriendlyName": "False",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "36995e9c-2b6b-46bf-9221-bf76bddc853e"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Assign",
+      "NodeType": "K2Node_AssignmentStatement",
+      "LocationX": 0,
+      "LocationY": 0,
+      "NodeWidth": 0,
+      "NodeHeight": 0,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": false,
+      "Input": [
+        {
+          "Guid": "36995e9c-2b6b-46bf-9221-bf76bddc853e",
+          "PinName": "execute",
+          "PinFriendlyName": "execute",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "d7bb8c95-9ede-435e-b2f7-9756f9682e51"
+          ]
+        },
+        {
+          "Guid": "afef0c55-fdc0-4c32-bcf3-a465979502a2",
+          "PinName": "Variable",
+          "PinFriendlyName": "Variable",
+          "PinType": {
+            "PinSubCategoryObject": "",
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "80a95383-c368-4a47-a439-82df1c56436b"
+          ]
+        },
+        {
+          "Guid": "975ad792-f155-473b-ba93-ecb77881049d",
+          "PinName": "Value",
+          "PinFriendlyName": "Value",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "true",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": []
+        }
+      ],
+      "Output": [
+        {
+          "Guid": "49d1117f-560d-4b98-824d-613ffd2ba6ce",
+          "PinName": "then",
+          "PinFriendlyName": "then",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "53840ae2-cec0-45ce-b02f-a20e450669c0"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Local Bool (IsClosed)",
+      "NodeType": "K2Node_TemporaryVariable",
+      "LocationX": 0,
+      "LocationY": 0,
+      "NodeWidth": 0,
+      "NodeHeight": 0,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": true,
+      "Input": [],
+      "Output": [
+        {
+          "Guid": "80a95383-c368-4a47-a439-82df1c56436b",
+          "PinName": "Variable",
+          "PinFriendlyName": "Variable",
+          "PinType": {
+            "PinSubCategoryObject": "",
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "4c1fc9d9-6ddf-4453-9068-686fffb880b2",
+            "0a49192a-e055-4289-8095-f4abf8d39b75",
+            "afef0c55-fdc0-4c32-bcf3-a465979502a2"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Local Bool (Has Been Initd)",
+      "NodeType": "K2Node_TemporaryVariable",
+      "LocationX": 0,
+      "LocationY": 0,
+      "NodeWidth": 0,
+      "NodeHeight": 0,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": true,
+      "Input": [],
+      "Output": [
+        {
+          "Guid": "f3775b99-29b8-4b9b-94e2-8ce63e5e86b9",
+          "PinName": "Variable",
+          "PinFriendlyName": "Variable",
+          "PinType": {
+            "PinSubCategoryObject": "",
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "bc1aa0ff-470b-4c3e-a4ad-aca94af1b56d",
+            "9263642f-e4ec-40ad-893a-6cf13cbbf5fb"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Inputs",
+      "NodeType": "K2Node_Tunnel",
+      "LocationX": -145,
+      "LocationY": 0,
+      "NodeWidth": 95,
+      "NodeHeight": 66,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": true,
+      "Input": [],
+      "Output": [
+        {
+          "Guid": "dec781f6-bcf6-4d55-a904-31ddbdfc6cf5",
+          "PinName": "execute",
+          "PinFriendlyName": "execute",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "f5f688f5-5dc8-454f-9953-c3f835380e6a"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Outputs",
+      "NodeType": "K2Node_Tunnel",
+      "LocationX": 50,
+      "LocationY": 0,
+      "NodeWidth": 69,
+      "NodeHeight": 66,
+      "HeaderHidden": false,
+      "HeaderCenter": false,
+      "ShowNameAsBody": false,
+      "Pure": true,
+      "Input": [
+        {
+          "Guid": "53840ae2-cec0-45ce-b02f-a20e450669c0",
+          "PinName": "Completed",
+          "PinFriendlyName": "Completed",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 1,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": true,
+          "IsHidden": false,
+          "LinkedTo": [
+            "49d1117f-560d-4b98-824d-613ffd2ba6ce"
+          ]
+        }
+      ],
+      "Output": []
+    }
+  ]
+}

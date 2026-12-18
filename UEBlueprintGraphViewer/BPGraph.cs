@@ -742,10 +742,35 @@ namespace UEBlueprintGraphViewer
                         links[pin] = [];
 
                     toRemoveNodes.AddRange(result.Values.Select(v => Nodes[v]));
+                    List<(GraphPin TunnelPin, GraphPin Carrier)> carriers = [];
 
                     foreach (var (pIndex, gIndex) in result)
                     {
                         List<GraphPin> parts = [];
+
+                        // The macro's entry Sequence was merged with the Sequence that feeds it (a macro on a
+                        // While Loop's body): keep the graph Sequence with its extra outputs, and give it one output,
+                        // first, that runs the macro.
+                        var pSeq = patternNodes[pIndex];
+                        var gSeq = Nodes[gIndex];
+                        if (pSeq.NodeType == "K2Node_ExecutionSequence" && !seqMappings.ContainsKey(gSeq) &&
+                            gSeq.Output.Count > pSeq.Output.Count &&
+                            pSeq.Input.FirstOrDefault()?.LinkedTo.FirstOrDefault(o => o.ParentNode is { NodeType: "K2Node_Tunnel" }) is { } entryTunnelPin)
+                        {
+                            var extra = gSeq.Output.Skip(pSeq.Output.Count).ToList();
+                            MapTunnelPins(pSeq.Output, gSeq.Output.Take(pSeq.Output.Count).ToList(), links);
+                            var carrier = new GraphPin("Then 0", false, gSeq.Output[0].PinType);
+                            gSeq.Output.Clear();
+                            gSeq.AddOutputPin(carrier);
+                            for (int e = 0; e < extra.Count; e++)
+                            {
+                                extra[e].SetName($"Then {e + 1}");
+                                gSeq.Output.Add(extra[e]);
+                            }
+                            toRemoveNodes.Remove(gSeq);
+                            carriers.Add((entryTunnelPin, carrier));
+                            continue;
+                        }
                         
                         // if this node is sequence near tunnel
                         // we create new sequences nodes with pins that are not in the macro
@@ -809,6 +834,12 @@ namespace UEBlueprintGraphViewer
                         .Select(p => MakeMacroInstancePin(p, EngineEnums.EEdGraphPinDirection.EGPD_Input, links)).ToList();
                     var outputs = macro.Value.MacroOutputNode!.Input
                         .Select(p => MakeMacroInstancePin(p, EngineEnums.EEdGraphPinDirection.EGPD_Output, links)).ToList();
+
+                    foreach (var (tunnelPin, carrier) in carriers)
+                    {
+                        int pinIndex = macro.Value.MacroInputNode!.Output.IndexOf(tunnelPin);
+                        if (pinIndex >= 0) Utils.Connect(carrier, inputs[pinIndex]);
+                    }
 
                     toAddNodes.Add(new K2Node_MacroInstance(inputs, outputs, macro.Value.MacroName, Nodes[result.First().Value].NodeInstr));
                 }
