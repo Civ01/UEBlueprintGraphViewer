@@ -55,6 +55,13 @@ namespace UEBlueprintGraphViewer.Decompiler
                         component = parent.Properties.GetValueOrDefault(data.ComponentName);
                 }
                 var componentClass = component?.PinType.PinSubCategoryObject;
+                if (string.IsNullOrEmpty(componentClass) || componentClass == "None")
+                {
+                    // Graph decompilation doesn't load the class's properties; read the component's object property directly.
+                    var own = asset.GeneratedClass?.ChildProperties?.OfType<CUE4Parse.UE4.Objects.UObject.FObjectProperty>()
+                        .FirstOrDefault(p => string.Equals(p.Name.Text, data.ComponentName, StringComparison.OrdinalIgnoreCase));
+                    componentClass = own?.PropertyClass?.ResolvedObject?.GetPathName();
+                }
                 if (string.IsNullOrEmpty(componentClass) || componentClass == "None") return;
                 node.ComponentClass = componentClass;
 
