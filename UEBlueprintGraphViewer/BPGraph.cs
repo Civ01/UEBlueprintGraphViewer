@@ -875,26 +875,35 @@ namespace UEBlueprintGraphViewer
                     if (!matrix[mIdx].Contains(Nodes.IndexOf(testNode)) || failedNodes.Contains(testNode))
                         return false;
 
-                    mappings[mIdx] = Nodes.IndexOf(testNode);
+                    int tIdx = Nodes.IndexOf(testNode);
+                    // a graph node stands for one pattern node only
+                    if (mappings.Any(kv => kv.Value == tIdx && kv.Key != mIdx))
+                        return false;
+                    mappings[mIdx] = tIdx;
 
-                    return TryMapPins(macroNode.Output, testNode.Output) ||
-                           TryMapPins(macroNode.Input, testNode.Input) ||
-                           mappings.Count == expectedCount;
+                    // Map every unmapped neighbour, not just the first chain that works: bodies that fork
+                    // (a Branch whose then and else both lead to Assigns, as in Gate) would otherwise be left
+                    // partly unmapped. Wrong guesses are caught by CheckAllConnections and retried.
+                    MapPins(macroNode.Output, testNode.Output);
+                    MapPins(macroNode.Input, testNode.Input);
+                    return true;
 
-                    bool TryMapPins(List<GraphPin> mPins, List<GraphPin> tPins)
+                    void MapPins(List<GraphPin> mPins, List<GraphPin> tPins)
                     {
-                        for (int i = 0; i < mPins.Count; i++)
+                        for (int i = 0; i < mPins.Count && i < tPins.Count; i++)
                         {
                             foreach (var mLink in mPins[i].LinkedTo)
                             {
                                 int linkIndex = patternGraph.Nodes.IndexOf(mLink.ParentNode);
                                 if (inlinedNodes.Contains(linkIndex) || mappings.ContainsKey(linkIndex)) continue;
 
-                                if (tPins[i].LinkedTo.Any(tLink => Test(mLink.ParentNode, tLink.ParentNode)))
-                                    return true;
+                                foreach (var tLink in tPins[i].LinkedTo)
+                                {
+                                    if (Test(mLink.ParentNode, tLink.ParentNode)) break;
+                                    mappings.Remove(linkIndex);
+                                }
                             }
                         }
-                        return false;
                     }
                 }
             }
