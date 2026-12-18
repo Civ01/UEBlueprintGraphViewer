@@ -885,15 +885,18 @@ namespace UEBlueprintGraphViewer.Decompiler
                             if (context.ObjectExpression is EX_ObjectConst objConst)
                             {
                                 var constObject = objConst.Value?.ResolvedObject;
+                                if (constObject == null)
+                                    _result.AddProblem($"A call target (instr - {context.StatementIndex}) is in a package that isn't in the archives; its class is unknown and the call is shown on self", null, false);
                                 if (constObject?.Class != null)
                                 {
                                     target = constObject.Class.Load();
                                     targetPath = constObject.Class.GetPathName();
                                 }
                                 // A class import from a package that isn't loaded can come back as a bare name.
-                                if ((targetPath == null || !targetPath.StartsWith('/')) && target == null && constObject?.GetPathName() is { } objectPath
+                                if ((targetPath == null || !targetPath.StartsWith('/')) && constObject?.GetPathName() is { } objectPath
                                     && objectPath.Contains(".Default__", StringComparison.Ordinal))
                                 {
+                                    if (target is not UClass) target = null;
                                     // Not in the archives (e.g. another mod's library): its class is named after the CDO.
                                     targetPath = objectPath.Replace(".Default__", ".", StringComparison.Ordinal);
                                 }
