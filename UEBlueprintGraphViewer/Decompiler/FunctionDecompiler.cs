@@ -167,10 +167,11 @@ namespace UEBlueprintGraphViewer.Decompiler
                     Graph.RemoveNode(node);
             }
             
-            if (Graph.Nodes.Where(o => o is K2Node_TemporaryVariable or K2Node_AssignmentStatement) is {} tempNodes && tempNodes.Any())
+            var tempNodes = Graph.Nodes.Where(o => o is K2Node_TemporaryVariable or K2Node_AssignmentStatement).ToList();
+            if (tempNodes.Count > 0)
                 _result.AddProblem($"Found direct local variables calls. " +
                                    $"There is probably some unknown macro or unsupported special node.\n" +
-                                   $"{string.Join(", ", tempNodes.Select(o => o.GetFirstOutputParam()?.Property?.Name ?? "_"))}", null, false);
+                                   string.Join("\n", LeftoverTemps.Describe(tempNodes)), null, false);
 
             return _result;
         }
@@ -397,7 +398,8 @@ namespace UEBlueprintGraphViewer.Decompiler
             var unreachedInstrs = GlobalContext.CurrentFunction.ScriptBytecode.Where(o => o is not EX_EndOfScript && !GlobalContext.ParsedInstructions.Contains(o.StatementIndex));
 
             if (unreachedInstrs.Any())
-                _result.AddProblem($"Found unreached instructions ({string.Join(", ", unreachedInstrs.Select(o => o.StatementIndex))})", null, false);
+                _result.AddProblem($"Found unreached instructions ({string.Join(", ", unreachedInstrs.Select(o => o.StatementIndex))})\n" +
+                                   string.Join(", ", unreachedInstrs.Select(o => $"{o.StatementIndex} {o.Token}")), null, false);
         }
 
         // Init function params and return params pins
