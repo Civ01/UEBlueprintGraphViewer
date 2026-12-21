@@ -1,4 +1,4 @@
-﻿using CUE4Parse.UE4.Kismet;
+using CUE4Parse.UE4.Kismet;
 using UEBlueprintGraphViewer.ControlFlow.Statements;
 using UEBlueprintGraphViewer.Decompiler;
 
@@ -13,7 +13,8 @@ namespace UEBlueprintGraphViewer.ControlFlow
             return SpawnStatement.CheckAndDecompile(instr, context) ||
                    SpawnStatement.IsExposedOnSpawnSetter(instr, context) ||
                    SpawnStatement.IsSpawnActorEndFunc(instr, context) ||
-                   MakeStructStatement.CheckAndDecompile(instr, context);
+                   MakeStructStatement.CheckAndDecompile(instr, context) ||
+                   SetFieldsInStructStatement.CheckAndDecompile(instr, context);
         }
 
         public static bool CheckForComplexControlFlowNodes(DecompilerContext context)

@@ -55,7 +55,11 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
                 structName == structVarName;
         }
 
-        private static bool ParseStructSetter(KismetExpression ex, out string structVarName, out string propName, out KismetExpression? assignment, out EX_StructMemberContext? structContext)
+        internal static bool ParseStructSetter(KismetExpression ex, out string structVarName, out string propName, out KismetExpression? assignment, out EX_StructMemberContext? structContext)
+            => ParseStructMemberAssignment(ex, out structVarName, out propName, out assignment, out structContext) && structVarName.Starts("K2Node_MakeStruct_");
+
+        /// <summary>A "struct.member = value" assignment on a struct variable (Make Struct's temporary or a real variable).</summary>
+        internal static bool ParseStructMemberAssignment(KismetExpression ex, out string structVarName, out string propName, out KismetExpression? assignment, out EX_StructMemberContext? structContext)
         {
             structVarName = "";
             propName = "";
@@ -81,7 +85,53 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
 
             propName = Utils.StructMemberNameToFriendlyName(ToName(structContext.Property));
             structVarName = VarInstrToName(structContext.StructExpression);
-            return structVarName.Starts("K2Node_MakeStruct_");
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// "Set members in Struct": consecutive member assignments on the same struct variable (not Make Struct's temporary)
+    /// become one node. A member assigned again starts a new node, as two Set Members on one variable compile back to back.
+    /// </summary>
+    public class SetFieldsInStructStatement(DecompilerContext context) : ControlFlowStatement(context)
+    {
+        public override void Decompile()
+        {
+            var first = Context.GetInstr();
+            MakeStructStatement.ParseStructMemberAssignment(first, out string structVarName, out _, out _, out EX_StructMemberContext? firstContext);
+            var structVar = VarInstrToProperty(firstContext!.StructExpression, Context.Global);
+            var structPath = structVar.PinType.PinSubCategoryObject;
+            var structRef = Context.Decompiler.ArgToPin(firstContext.StructExpression, "StructRef");
+
+            List<GraphPin> members = [];
+            List<string> memberNames = [];
+            while (MakeStructStatement.ParseStructMemberAssignment(Context.GetInstr(), out string name, out string propName, out KismetExpression? assignment, out EX_StructMemberContext? member) &&
+                   name == structVarName && !name.Starts("K2Node_MakeStruct_") && !memberNames.Contains(ToName(member!.Property)))
+            {
+                members.Add(Context.Decompiler.ArgToPin(assignment!, propName));
+                memberNames.Add(ToName(member.Property));
+                Context.MarkAsParsed();
+                Context.BlockIndex++;
+                if (Context.BlockIndex >= Context.Block.Instructions.Count) break;
+            }
+
+            var node = new K2Node_SetFieldsInStruct(structPath.SubstringAfterLast('.'), structRef, members, structVar.PinType, first)
+            {
+                StructPath = structPath,
+                MemberNames = memberNames,
+            };
+            Context.AddNode(node);
+            Utils.Connect(Context.LastPin, node.ExecPin!);
+            Context.LastPin = node.ExecOutPin!;
+        }
+
+        public static bool CheckAndDecompile(KismetExpression expr, DecompilerContext context)
+        {
+            if (!MakeStructStatement.ParseStructMemberAssignment(expr, out string structVarName, out _, out _, out _) ||
+                structVarName.Starts("K2Node_MakeStruct_"))
+                return false;
+            new SetFieldsInStructStatement(context).Decompile();
+            return true;
         }
     }
 }
