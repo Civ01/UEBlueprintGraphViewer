@@ -647,7 +647,9 @@ namespace UEBlueprintGraphViewer
             Dictionary<int, int> outSeqMapping = [];
             HashSet<int> inlinedNodes = [];
 
-            foreach (var macro in Settings.Instance.Macros)
+            // Larger patterns first: a small macro's body can appear inside a bigger one (Gate starts like a Do Once),
+            // and must not be carved out of it. Ties keep the name order.
+            foreach (var macro in Settings.Instance.Macros.OrderByDescending(m => m.Value.Nodes.Count).ThenBy(m => m.Key, StringComparer.Ordinal))
             {
                 var patternNodes = macro.Value.Nodes;
                 if (patternNodes.Count > Nodes.Count) continue;
