@@ -284,10 +284,12 @@
             "ContainerType": 0,
             "IsReference": false
           },
-          "Value": "true",
+          "Value": "",
           "IsNameHidden": false,
           "IsHidden": false,
-          "LinkedTo": []
+          "LinkedTo": [
+            "312b5265-3a5d-4db6-9c98-0109fbe11b72"
+          ]
         }
       ],
       "Output": [
@@ -681,6 +683,24 @@
           "IsHidden": false,
           "LinkedTo": [
             "f5f688f5-5dc8-454f-9953-c3f835380e6a"
+          ]
+        },
+        {
+          "Guid": "312b5265-3a5d-4db6-9c98-0109fbe11b72",
+          "PinName": "Start Closed",
+          "PinFriendlyName": "Start Closed",
+          "PinType": {
+            "PinSubCategoryObject": null,
+            "PinCategory": 2,
+            "PinSubCategory": 0,
+            "ContainerType": 0,
+            "IsReference": false
+          },
+          "Value": "",
+          "IsNameHidden": false,
+          "IsHidden": false,
+          "LinkedTo": [
+            "e04b47b1-8031-4607-9609-38776eed2bf0"
           ]
         }
       ]
