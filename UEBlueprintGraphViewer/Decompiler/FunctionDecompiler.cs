@@ -1,4 +1,4 @@
-using CUE4Parse.UE4.Kismet;
+﻿using CUE4Parse.UE4.Kismet;
 using CUE4Parse.UE4.Objects.UObject;
 using System;
 using System.Collections.Generic;
@@ -106,7 +106,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                 else
                 {
                     LocalVariablesStorage localVars = ParseFunctionArguments(GlobalContext.FunctionToDecompile);
-                    BPNode entryNode = new K2Node_FunctionEntry(GlobalContext.FunctionToDecompile.Name, localVars.GetLocalPins(), null);
+                    BPNode entryNode = new K2Node_FunctionEntry(GlobalContext.FunctionToDecompile.Name, localVars.GetLocalPins(), null) { FunctionFlags = GlobalContext.FunctionToDecompile.FunctionFlags };
                     Graph.AddNode(entryNode);
                     InitTempVariables(localVars);
                     ControlFlowContext flowContext = new();
@@ -234,7 +234,7 @@ namespace UEBlueprintGraphViewer.Decompiler
             foreach (UFunction func in eventsList)
             {
                 LocalVariablesStorage localVars = GetEventParamPins(func);
-                BPNode entryNode = new K2Node_Event(func.Name, localVars.GetLocalPins(), null);
+                BPNode entryNode = new K2Node_Event(func.Name, localVars.GetLocalPins(), null) { FunctionFlags = func.FunctionFlags };
                 Graph.AddNode(entryNode);
                 foreach (var tempVar in tempVars.GetLocalVars())
                     localVars.Create(tempVar.VarName, tempVar.ParamPin);
@@ -245,7 +245,7 @@ namespace UEBlueprintGraphViewer.Decompiler
             {
                 UFunction func = GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == data.FunctionName)!;
                 LocalVariablesStorage localVars = GetEventParamPins(func);
-                var boundEvent = new K2Node_ComponentBoundEvent(func.Name, $"{data.DelegateName} ({data.ComponentName})", localVars.GetLocalPins(), null);
+                var boundEvent = new K2Node_ComponentBoundEvent(func.Name, $"{data.DelegateName} ({data.ComponentName})", localVars.GetLocalPins(), null) { FunctionFlags = func.FunctionFlags };
                 ResolveComponentBinding(boundEvent, data);
                 BPNode entryNode = boundEvent;
                 Graph.AddNode(entryNode);
@@ -801,12 +801,12 @@ namespace UEBlueprintGraphViewer.Decompiler
                                 or "/Script/Engine.KismetSystemLibrary"
                                 or "/Script/Engine.InputDeviceLibrary" &&
                             PromotableOperators.Any(o => func.Name.Starts($"{o.Key}_")))
-                            return new K2Node_PromotableOperator(func.Name, parms, instr) { OuterName = func.Outer.Name };
+                            return new K2Node_PromotableOperator(func.Name, parms, instr) { OuterName = func.Outer.Name, FunctionFlags = func.Flags };
 
                         if (func.Outer.Name == "/Script/Engine.KismetArrayLibrary" && func.Name.Starts("Array_"))
-                            return new K2Node_CallArrayFunction(func, parms, instr, func.IsPure);
+                            return new K2Node_CallArrayFunction(func, parms, instr, func.IsPure) { FunctionFlags = func.Flags };
                         
-                        return new K2Node_CallFunction(func.Name, func.Outer.Name, parms, instr, func.IsPure);
+                        return new K2Node_CallFunction(func.Name, func.Outer.Name, parms, instr, func.IsPure) { FunctionFlags = func.Flags };
                     }
                 case EX_VirtualFunction virtualFunc:
                     {
@@ -825,7 +825,7 @@ namespace UEBlueprintGraphViewer.Decompiler
 
                         List<GraphPin> parms = ParseArgs(virtualFunc.Parameters, func.Params);
 
-                        return new K2Node_CallFunction(funcName, PreferFullPath(targetConstPathName, targetConst), parms, instr, func.IsPure);
+                        return new K2Node_CallFunction(funcName, PreferFullPath(targetConstPathName, targetConst), parms, instr, func.IsPure) { FunctionFlags = func.Flags };
                     }
                 case EX_CallMulticastDelegate callDelegate:
                     {

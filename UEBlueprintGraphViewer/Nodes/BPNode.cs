@@ -41,6 +41,9 @@ namespace UEBlueprintGraphViewer.Nodes
         public bool ShowNameAsBody;
 
         public bool Pure;
+
+        /// <summary>Flags of the function this node calls, or of the graph's own function for an entry/event node; null when unknown.</summary>
+        public CUE4Parse.UE4.Objects.UObject.EFunctionFlags? FunctionFlags;
     
         public ChangeStatus ChangeStatus;
         
