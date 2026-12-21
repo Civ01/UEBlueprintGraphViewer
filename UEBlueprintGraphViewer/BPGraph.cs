@@ -646,6 +646,10 @@ namespace UEBlueprintGraphViewer
         {
             Dictionary<int, int> outSeqMapping = [];
             HashSet<int> inlinedNodes = [];
+            // Node -> index, rebuilt per pattern (Nodes only changes when a pattern's matches are collapsed). List.IndexOf
+            // here made matching quadratic: ~50 s on a 27k-node anim graph.
+            Dictionary<BPNode, int> nodeIndex = [];
+            int IndexOfNode(BPNode? node) => node != null && nodeIndex.TryGetValue(node, out var i) ? i : -1;
 
             // Larger patterns first: a small macro's body can appear inside a bigger one (Gate starts like a Do Once),
             // and must not be carved out of it. Ties keep the name order.
@@ -653,6 +657,9 @@ namespace UEBlueprintGraphViewer
             {
                 var patternNodes = macro.Value.Nodes;
                 if (patternNodes.Count > Nodes.Count) continue;
+
+                nodeIndex = new Dictionary<BPNode, int>(Nodes.Count);
+                for (int n = 0; n < Nodes.Count; n++) nodeIndex[Nodes[n]] = n;
 
                 // collect pure array getters for array index of for each loops
                 inlinedNodes = patternNodes
@@ -694,7 +701,7 @@ namespace UEBlueprintGraphViewer
                         {
                             var gNeighborIndices = Nodes[j].Output
                                 .SelectMany(p => p.LinkedTo)
-                                .Select(p => Nodes.IndexOf(p.ParentNode))
+                                .Select(p => IndexOfNode(p.ParentNode))
                                 .ToHashSet();
 
                             if (pNeighborIndices.Any(k => !candidateMatrix[k].Overlaps(gNeighborIndices)))
@@ -716,8 +723,11 @@ namespace UEBlueprintGraphViewer
                 
                 // find where exactly macros are
                 List<Dictionary<int, int>> results = [];
+                var entryNode = macro.Value.MacroInputNode?.Output.FirstOrDefault(o => o.PinType.PinCategory == PinType.exec)?.LinkedTo.FirstOrDefault()?.ParentNode;
+                var entryCandidates = entryNode == null ? null : candidateMatrix[patternNodes.IndexOf(entryNode)];
                 for (var index = 0; index < Nodes.Count; index++)
                 {
+                    if (entryCandidates != null && !entryCandidates.Contains(index)) continue;
                     if (results.Any(o => o.ContainsValue(index))) continue;
 
                     outSeqMapping = [];
@@ -891,7 +901,7 @@ namespace UEBlueprintGraphViewer
                 while (true)
                 {
                     mappings.Clear();
-                    mappings[patternGraph.Nodes.IndexOf(firstNode)] = Nodes.IndexOf(node);
+                    mappings[patternGraph.Nodes.IndexOf(firstNode)] = IndexOfNode(node);
 
                     if (!Test(firstNode, node) || mappings.Count != expectedCount)
                         return false;
@@ -905,10 +915,10 @@ namespace UEBlueprintGraphViewer
                 bool Test(BPNode macroNode, BPNode testNode)
                 {
                     int mIdx = patternGraph.Nodes.IndexOf(macroNode);
-                    if (!matrix[mIdx].Contains(Nodes.IndexOf(testNode)) || failedNodes.Contains(testNode))
+                    if (!matrix[mIdx].Contains(IndexOfNode(testNode)) || failedNodes.Contains(testNode))
                         return false;
 
-                    int tIdx = Nodes.IndexOf(testNode);
+                    int tIdx = IndexOfNode(testNode);
                     // a graph node stands for one pattern node only
                     if (mappings.Any(kv => kv.Value == tIdx && kv.Key != mIdx))
                         return false;
