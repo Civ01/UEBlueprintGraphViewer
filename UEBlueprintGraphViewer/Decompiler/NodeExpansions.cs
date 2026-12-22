@@ -1,0 +1,546 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using UEBlueprintGraphViewer.Nodes;
+using static UEBlueprintGraphViewer.Engine.EngineBPData;
+using static UEBlueprintGraphViewer.Engine.EngineEnums;
+using static UEBlueprintGraphViewer.Engine.Utils;
+
+namespace UEBlueprintGraphViewer.Decompiler;
+
+/// <summary>
+/// Puts back editor nodes that the Blueprint compiler replaces with several others (UK2Node::ExpandNode) or whose macro
+/// contains the user's own variable, so a fixed macro pattern can't match them. Runs after the macro patterns and before
+/// single-use temporaries are cleared. Each step only acts on the complete shape the compiler makes; anything else stays.
+/// </summary>
+internal sealed partial class NodeExpansions
+{
+    private readonly BPGraph _graph;
+    private readonly HashSet<BPNode> _removed = [];
+
+    private NodeExpansions(BPGraph graph) => _graph = graph;
+
+    public static void Collapse(BPGraph graph, Action<string> onError)
+    {
+        var pass = new NodeExpansions(graph);
+        foreach (var step in new[] { pass.AsyncTasks, pass.LoadAssets, pass.SharedSelects, pass.IncrementInts, pass.CompareInts, pass.DoOnceResets, pass.FormatTexts })
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception e)
+            {
+                onError($"Restoring editor nodes ({step.Method.Name}) failed: {e.Message}\n{e.StackTrace}");
+            }
+        }
+        graph.Nodes.RemoveAll(pass._removed.Contains);
+    }
+
+    /// <summary>
+    /// Removes temporaries that carry one value to one place: set at most once and read once. Repeats, because a value can
+    /// pass through several of them, and joins the execution around the removed assignments.
+    /// </summary>
+    public static void ClearSingleUseTemps(BPGraph graph)
+    {
+        var pass = new NodeExpansions(graph);
+        for (var changed = true; changed;)
+        {
+            changed = false;
+            foreach (var temp in pass.All<K2Node_TemporaryVariable>())
+            {
+                var writers = temp.VarPin.LinkedTo.Where(IsWrite).ToList();
+                var readers = temp.VarPin.LinkedTo.Where(p => !IsWrite(p)).ToList();
+                if (writers.Count > 1 || readers.Count != 1) continue;
+                pass.Remove(temp);
+                if (writers.Count == 1)
+                {
+                    var assign = (K2Node_AssignmentStatement) writers[0].ParentNode;
+                    CopyValue(assign.ValuePin, readers[0]);
+                    pass.RemoveFromExec(assign);
+                }
+                changed = true;
+            }
+        }
+        graph.Nodes.RemoveAll(pass._removed.Contains);
+    }
+
+    private static bool IsWrite(GraphPin pin) => pin.ParentNode is K2Node_AssignmentStatement assign && assign.VariablePin == pin;
+
+    // "OnCompleted_6165AA2948D337A37ADE2FA88C479708": an event the compiler made for a node's delegate.
+    [GeneratedRegex("^(.+)_([0-9A-F]{32})$")]
+    private static partial Regex GeneratedEvent();
+
+    private Dictionary<string, K2Node_Event> GeneratedEvents() => All<K2Node_Event>()
+        .Where(e => GeneratedEvent().IsMatch(e.Name)).GroupBy(e => e.Name).ToDictionary(g => g.Key, g => g.First());
+
+    /// <summary>
+    /// UK2Node_BaseAsyncTask (Play Montage, …): factory call → Is Valid(proxy) → Bind Event per delegate → [Activate / ReadyForActivation] → then,
+    /// and per delegate an event that copies its parameters into temporaries shared by all of them.
+    /// </summary>
+    private void AsyncTasks()
+    {
+        var events = GeneratedEvents();
+        if (events.Count == 0) return;
+        foreach (var factory in All<K2Node_CallFunction>())
+        {
+            var proxy = factory.Output.Find(p => p.PinName == "ReturnValue" && p.PinType.PinCategory == PinType.Object);
+            if (proxy == null || factory.ExecPin == null || Single(factory.ExecOutPin)?.ParentNode is not K2Node_MacroInstance { Name: "Is Valid" } valid) continue;
+            if (Single(valid.Input.Find(p => p.PinType.PinCategory != PinType.exec)) != proxy) continue;
+            var isValid = valid.Output.Find(p => p.PinName == "Is Valid");
+            var isNotValid = valid.Output.Find(p => p.PinName == "Is Not Valid");
+            if (isValid == null || isNotValid == null) continue;
+
+            var bindings = new List<(string Delegate, K2Node_Event Event)>();
+            List<BPNode> nodes = [factory, valid];
+            var last = isValid;
+            string? id = null;
+            while (Single(last)?.ParentNode is K2Node_AddDelegate add && TargetsProxy(add))
+            {
+                var eventName = add.Input.Find(p => p.PinName == "Event")?.Value ?? "";
+                var match = GeneratedEvent().Match(eventName);
+                if (!match.Success || (id ??= match.Groups[2].Value) != match.Groups[2].Value || !events.TryGetValue(eventName, out var evt)) break;
+                bindings.Add((add.GetDelegateName(), evt));
+                nodes.Add(add);
+                last = add.ExecOutPin!;
+            }
+            if (bindings.Count == 0) continue;
+            var activate = Single(last)?.ParentNode as K2Node_CallFunction;
+            if (activate is { FunctionName: "Activate" or "ReadyForActivation" } && TargetsProxy(activate))
+            {
+                nodes.Add(activate);
+                last = activate.ExecOutPin!;
+            }
+            else activate = null;
+
+            // Each event: copies its parameters, then runs what's wired to the delegate's pin.
+            var temps = new Dictionary<GraphPin, string>(); // temporary → parameter name
+            var delegatePins = new List<GraphPin>();
+            var complete = true;
+            foreach (var (name, evt) in bindings)
+            {
+                var from = evt.ExecOutPin!;
+                nodes.Add(evt);
+                while (Single(from)?.ParentNode is K2Node_AssignmentStatement assign && Single(assign.ValuePin) is { } value && value.ParentNode == evt &&
+                       Single(assign.ExecPin) == from && Single(assign.VariablePin) is { ParentNode: K2Node_TemporaryVariable } variable)
+                {
+                    complete &= temps.TryAdd(variable, value.PinName) || temps[variable] == value.PinName;
+                    nodes.Add(assign);
+                    from = assign.ExecOutPin!;
+                }
+                var pin = Out(name, MakePinType(PinType.exec));
+                delegatePins.Add(pin);
+                foreach (var next in from.LinkedTo) Connect(pin, next);
+            }
+            // The temporaries must be this node's alone.
+            if (!complete || temps.Keys.Any(t => t.LinkedTo.Any(p => IsWrite(p) && !nodes.Contains(p.ParentNode))))
+            {
+                delegatePins.ForEach(Unlink);
+                continue;
+            }
+
+            var parms = factory.Input.Where(p => p != factory.ExecPin).ToList();
+            parms.AddRange(factory.Output.Where(p => p != factory.ExecOutPin && p != proxy));
+            var proxyUsers = proxy.LinkedTo.Where(p => !nodes.Contains(p.ParentNode)).ToList();
+            if (proxyUsers.Count > 0)
+            {
+                var exposed = Out("AsyncTaskProxy", proxy.PinType);
+                proxyUsers.ForEach(p => Connect(exposed, p));
+                parms.Add(exposed);
+            }
+            parms.AddRange(delegatePins);
+            foreach (var parameter in bindings[0].Event.Output.Where(p => p.PinType.PinCategory != PinType.exec))
+            {
+                var pin = Out(parameter.PinName, parameter.PinType);
+                foreach (var temp in temps.Where(t => t.Value == parameter.PinName).Select(t => t.Key))
+                {
+                    foreach (var reader in temp.LinkedTo.Where(p => !nodes.Contains(p.ParentNode))) Connect(pin, reader);
+                    nodes.Add(temp.ParentNode);
+                }
+                parms.Add(pin);
+            }
+
+            var isMontage = factory.FunctionName == "CreateProxyObjectForPlayMontage";
+            var node = new K2Node_AsyncTask(isMontage ? "Play Montage" : Title(factory.FunctionName), factory.FunctionName, factory.OuterName, parms, factory.NodeInstr)
+            {
+                FunctionFlags = factory.FunctionFlags,
+                ProxyClass = proxy.PinType.PinSubCategoryObject,
+                ActivateFunction = activate?.FunctionName,
+            };
+            MoveLinks(factory.ExecPin, node.ExecPin!);
+            foreach (var next in last.LinkedTo.Concat(isNotValid.LinkedTo).Distinct().ToList())
+                if (!nodes.Contains(next.ParentNode)) Connect(node.ExecOutPin!, next);
+            Replace(nodes, node, factory);
+
+            bool TargetsProxy(BPNode n) => n.Input.Any(p => p.PinName == "Target" && Single(p) == proxy);
+        }
+    }
+
+    /// <summary>
+    /// UK2Node_LoadAsset: Sequence → LoadAsset call / then, and an event "OnLoaded_&lt;guid&gt;" that copies the object into a
+    /// temporary and runs Completed. A Sequence with nothing wired to "then" is left out by the compiler.
+    /// </summary>
+    private void LoadAssets()
+    {
+        var events = GeneratedEvents();
+        if (events.Count == 0) return;
+        foreach (var call in All<K2Node_CallFunction>())
+        {
+            if (call.FunctionName is not ("LoadAsset" or "LoadAssetClass") || call.ExecPin == null || call.ExecOutPin?.LinkedTo.Count > 0) continue;
+            var isClass = call.FunctionName == "LoadAssetClass";
+            var asset = call.Input.Find(p => p.PinName.Equals(isClass ? "AssetClass" : "Asset", StringComparison.OrdinalIgnoreCase));
+            if (asset == null || !events.TryGetValue(call.Input.Find(p => p.PinName == "OnLoaded")?.Value ?? "", out var evt)) continue;
+            var loaded = evt.Output.Find(p => p.PinType.PinCategory != PinType.exec);
+            if (loaded == null) continue;
+
+            List<BPNode> nodes = [call, evt];
+            var result = Out(isClass ? "Class" : "Object", loaded.PinType);
+            var completed = evt.ExecOutPin!;
+            if (Single(evt.ExecOutPin)?.ParentNode is K2Node_AssignmentStatement assign && Single(assign.ValuePin) == loaded &&
+                Single(assign.VariablePin) is { ParentNode: K2Node_TemporaryVariable } temp &&
+                temp.LinkedTo.Count(IsWrite) == 1)
+            {
+                foreach (var reader in temp.LinkedTo.Where(p => p != assign.VariablePin)) Connect(result, reader);
+                nodes.Add(assign);
+                nodes.Add(temp.ParentNode);
+                completed = assign.ExecOutPin!;
+            }
+            foreach (var reader in loaded.LinkedTo.Where(p => !nodes.Contains(p.ParentNode))) Connect(result, reader);
+            var completedPin = Out("Completed", MakePinType(PinType.exec));
+            foreach (var next in completed.LinkedTo) Connect(completedPin, next);
+
+            var node = new K2Node_LoadAsset(isClass, [completedPin, asset, result], call.NodeInstr) { FunctionFlags = call.FunctionFlags };
+            if (Single(call.ExecPin) is { ParentNode: K2Node_ExecutionSequence { Output.Count: 2 } sequence } from && from == sequence.Output[0])
+            {
+                nodes.Add(sequence);
+                MoveLinks(sequence.ExecPin!, node.ExecPin!);
+                MoveLinks(sequence.Output[1], node.ExecOutPin!);
+            }
+            else MoveLinks(call.ExecPin, node.ExecPin!);
+            Replace(nodes, node, call);
+        }
+    }
+
+    /// <summary>
+    /// A Select's index and constant options go through temporaries, set right before every node that uses the result, and
+    /// the Select itself is repeated per use. A Select feeding another one goes through a chain of them. Puts the values back on the Select and merges the copies.
+    /// </summary>
+    private void SharedSelects()
+    {
+        // Copies of one editor node read the same temporary through the same pin.
+        var copies = All<K2Node_Select>()
+            .SelectMany(s => s.Input.Select((p, i) => (Select: s, Key: Single(p) is { ParentNode: K2Node_TemporaryVariable } t ? (t, i) : default)))
+            .Where(x => x.Key.t != null).GroupBy(x => x.Key, x => x.Select)
+            .Select(g => g.Distinct().ToList()).Where(g => g.Count > 1).ToList();
+
+        foreach (var temp in All<K2Node_TemporaryVariable>())
+        {
+            var writers = temp.VarPin.LinkedTo.Where(IsWrite).Select(p => (K2Node_AssignmentStatement) p.ParentNode).ToHashSet();
+            var readers = temp.VarPin.LinkedTo.Where(p => !IsWrite(p)).ToList();
+            // A lone use is handled by the general clean-up of single-use temporaries.
+            if (writers.Count == 0 || readers.Count == 0 || writers.Count + readers.Count == 2 ||
+                !readers.All(r => r.ParentNode is K2Node_Select or K2Node_AssignmentStatement)) continue;
+
+            var values = new Dictionary<GraphPin, GraphPin>();
+            foreach (var reader in readers)
+            {
+                var value = ExecUsers(reader.ParentNode).Select(user => AssignedJustBefore(user, writers)).ToList();
+                if (value.Count == 0 || value.Contains(null)) break;
+                values[reader] = value[0]!.ValuePin;
+            }
+            if (values.Count != readers.Count) continue;
+
+            foreach (var (reader, value) in values)
+            {
+                CopyValue(value, reader);
+            }
+            foreach (var writer in writers) RemoveFromExec(writer);
+            Remove(temp);
+        }
+
+        foreach (var group in copies)
+        {
+            var alive = group.Where(s => !_removed.Contains(s)).ToList();
+            if (alive.Count < 2 || alive.Any(s => s.Input.Any(p => Single(p)?.ParentNode is K2Node_TemporaryVariable))) continue;
+            foreach (var copy in alive.Skip(1))
+            {
+                if (!copy.Input.Zip(alive[0].Input).All(p => SameValue(p.First, p.Second))) continue;
+                MoveLinks(copy.GetFirstOutputParam()!, alive[0].GetFirstOutputParam()!);
+                Prune(copy);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The assignment among <paramref name="writers"/> in the run of assignments directly before a node, or null. An anim
+    /// graph node's inputs are evaluated together and then written one by one into data only the engine reads, so those
+    /// writes are part of the run.
+    /// </summary>
+    private static K2Node_AssignmentStatement? AssignedJustBefore(BPNode user, HashSet<K2Node_AssignmentStatement> writers)
+    {
+        var node = user;
+        for (var guard = 0; guard < 256; guard++)
+        {
+            var previous = Single(node.ExecPin)?.ParentNode;
+            if (previous is K2Node_AssignmentStatement assign)
+            {
+                if (writers.Contains(assign)) return assign;
+            }
+            else if (previous == null || !WritesAnimData(previous)) return null;
+            node = previous;
+        }
+        return null;
+    }
+
+    private static bool WritesAnimData(BPNode node) =>
+        node.Name.StartsWith("Set members in", StringComparison.Ordinal) && node.Name.EndsWith(":AnimBlueprintGeneratedMutableData", StringComparison.Ordinal);
+
+    /// <summary>The executed nodes that evaluate a pure node, directly or through other pure nodes; an executed node itself.</summary>
+    private static List<BPNode> ExecUsers(BPNode pure)
+    {
+        if (pure.ExecPin != null) return [pure];
+        var users = new List<BPNode>();
+        var seen = new HashSet<BPNode> { pure };
+        var queue = new Queue<BPNode>([pure]);
+        while (queue.TryDequeue(out var node))
+            foreach (var next in node.Output.SelectMany(p => p.LinkedTo).Select(p => p.ParentNode))
+            {
+                if (next == null || !seen.Add(next)) continue;
+                if (next.Input.Any(p => p.PinType.PinCategory == PinType.exec)) users.Add(next);
+                else queue.Enqueue(next);
+            }
+        return users;
+    }
+
+    /// <summary>IncrementInt / DecrementInt macros: tmp = X ± 1; X = tmp; Result = tmp, with X the variable wired to Value.</summary>
+    private void IncrementInts()
+    {
+        foreach (var assign in All<K2Node_AssignmentStatement>())
+        {
+            if (Single(assign.VariablePin) is not { ParentNode: K2Node_TemporaryVariable temp } variable || variable.PinType.PinCategory != PinType.Int) continue;
+            if (Single(assign.ValuePin)?.ParentNode is not K2Node_PromotableOperator { FunctionName: "Add_IntInt" or "Subtract_IntInt" } op) continue;
+            var (a, b) = (op.Input.Find(p => p.PinName == "A"), op.Input.Find(p => p.PinName == "B"));
+            if (b == null || b.LinkedTo.Count > 0 || b.Value != "1" || Single(a) is not { ParentNode: K2Node_VariableGet get } source) continue;
+            if (Single(assign.ExecOutPin)?.ParentNode is not K2Node_VariableSet set || Single(set.ExecPin) != assign.ExecOutPin || Single(set.ValuePin) != variable) continue;
+            var setTarget = set.Input.Find(p => p != set.ExecPin && p != set.ValuePin);
+            if (get.Property?.Name != set.Property?.Name || get.Property?.Owner != set.Property?.Owner ||
+                (get.TargetPin == null) != (setTarget == null) || get.TargetPin != null && !SameValue(get.TargetPin, setTarget!)) continue;
+            if (variable.LinkedTo.Count(IsWrite) != 1 ||
+                assign.ValuePin.LinkedTo[0].LinkedTo.Count != 1) continue;
+
+            var exec = MakePinType(PinType.exec);
+            var node = new K2Node_MacroInstance(
+                [In(" ", exec), In("Value", variable.PinType)],
+                [Out("  ", exec), Out("Result", variable.PinType)], op.FunctionName == "Add_IntInt" ? "++" : "--", assign.NodeInstr);
+            foreach (var pin in new[] { node.Input[0], node.Output[0] }) pin.IsNameHidden = true;
+            MoveLinks(assign.ExecPin!, node.Input[0]);
+            MoveLinks(set.ExecOutPin!, node.Output[0]);
+            Connect(source, node.Input[1]);
+            foreach (var reader in variable.LinkedTo.Where(p => p != set.ValuePin && p != assign.VariablePin).ToList()) Connect(node.Output[1], reader);
+            Replace([assign, set, op, temp], node, assign);
+        }
+    }
+
+    /// <summary>CompareInt macro: Branch(Input &lt; CompareWith), else Branch(Input &gt; CompareWith).</summary>
+    private void CompareInts()
+    {
+        foreach (var less in All<K2Node_IfThenElse>())
+        {
+            if (_removed.Contains(less) || Compare(less, "Less_IntInt") is not { } lessOp) continue;
+            var elsePin = less.Output.Find(p => p.PinName == "else");
+            if (Single(elsePin)?.ParentNode is not K2Node_IfThenElse greater || Single(greater.ExecPin) != elsePin || Compare(greater, "Greater_IntInt") is not { } greaterOp) continue;
+            var (a, b) = (lessOp.Input.Find(p => p.PinName == "A"), lessOp.Input.Find(p => p.PinName == "B"));
+            var (a2, b2) = (greaterOp.Input.Find(p => p.PinName == "A"), greaterOp.Input.Find(p => p.PinName == "B"));
+            if (a == null || b == null || a2 == null || b2 == null || !SameValue(a, a2) || !SameValue(b, b2)) continue;
+
+            var exec = MakePinType(PinType.exec);
+            var node = new K2Node_MacroInstance(
+                [In("Exec", exec), In("Input", a.PinType), In("CompareWith", b.PinType)],
+                [Out(">", exec), Out("==", exec), Out("<", exec)], "Compare Int", less.NodeInstr);
+            MoveLinks(less.ExecPin!, node.Input[0]);
+            MoveValue(a, node.Input[1]);
+            MoveValue(b, node.Input[2]);
+            MoveLinks(greater.Output.Find(p => p.PinName == "then")!, node.Output[0]);
+            MoveLinks(greater.Output.Find(p => p.PinName == "else")!, node.Output[1]);
+            MoveLinks(less.Output.Find(p => p.PinName == "then")!, node.Output[2]);
+            Remove(greater);
+            Prune(greaterOp);
+            Replace([less, lessOp], node, less);
+        }
+
+        static K2Node_PromotableOperator? Compare(K2Node_IfThenElse branch, string function) =>
+            Single(branch.Input.Find(p => p.PinName == "Condition")) is { ParentNode: K2Node_PromotableOperator op, LinkedTo.Count: 1 } && op.FunctionName == function ? op : null;
+    }
+
+    /// <summary>A Do Once with only Reset wired: its two flags are set and nothing reads them.</summary>
+    private void DoOnceResets()
+    {
+        foreach (var closed in All<K2Node_AssignmentStatement>())
+        {
+            if (!Sets(closed, "Temp_bool_IsClosed_Variable", "false") || closed.ExecPin!.LinkedTo.Count == 0) continue;
+            if (Single(closed.ExecOutPin)?.ParentNode is not K2Node_AssignmentStatement init || !Sets(init, "Temp_bool_Has_Been_Initd_Variable", "true")) continue;
+            if (Single(init.ExecPin) != closed.ExecOutPin || init.ExecOutPin!.LinkedTo.Count > 0) continue;
+
+            var exec = MakePinType(PinType.exec);
+            var startClosed = In("Start Closed", MakePinType(PinType.Bool));
+            startClosed.Value = "false";
+            var node = new K2Node_MacroInstance([In("execute", exec), In("Reset", exec), startClosed], [Out("Completed", exec)], "Do Once", closed.NodeInstr);
+            MoveLinks(closed.ExecPin, node.Input[1]);
+            Replace([closed, init, closed.VariablePin.LinkedTo[0].ParentNode, init.VariablePin.LinkedTo[0].ParentNode], node, closed);
+        }
+
+        static bool Sets(K2Node_AssignmentStatement assign, string variable, string value) =>
+            assign.ValuePin.LinkedTo.Count == 0 && assign.ValuePin.Value.Equals(value, StringComparison.OrdinalIgnoreCase) &&
+            Single(assign.VariablePin) is { ParentNode: K2Node_TemporaryVariable temp, LinkedTo.Count: 1 } && temp.VarName.StartsWith(variable, StringComparison.Ordinal);
+    }
+
+    /// <summary>UK2Node_FormatText: Format(pattern, Make Array of Make FormatArgumentData per argument).</summary>
+    private void FormatTexts()
+    {
+        foreach (var format in All<K2Node_CallFunction>())
+        {
+            if (format.FunctionName != "Format" || !format.OuterName.EndsWith(".KismetTextLibrary", StringComparison.Ordinal)) continue;
+            var pattern = format.Input.Find(p => p.PinName == "InPattern");
+            var result = format.Output.Find(p => p.PinType.PinCategory == PinType.Text);
+            if (pattern == null || result == null || Single(format.Input.Find(p => p.PinName == "InArgs")) is not { ParentNode: K2Node_MakeArray array, LinkedTo.Count: 1 }) continue;
+
+            List<BPNode> nodes = [format, array];
+            var arguments = new List<(string Name, GraphPin? Value)>();
+            var known = true;
+            foreach (var element in array.Input)
+            {
+                if (element.LinkedTo.Count == 0)
+                {
+                    // No arguments: the array keeps one default element.
+                    known &= array.Input.Count == 1 && element.Value.Contains("ArgumentName=;");
+                    continue;
+                }
+                if (Single(element) is not { ParentNode: K2Node_MakeStruct argument, LinkedTo.Count: 1 } ||
+                    argument.Input.Find(p => p.PinName == "ArgumentName") is not { LinkedTo.Count: 0, Value.Length: > 0 } name)
+                {
+                    known = false;
+                    break;
+                }
+                nodes.Add(argument);
+                var value = argument.Input.Find(p => p.PinName.StartsWith("ArgumentValue", StringComparison.Ordinal) && p.PinName != "ArgumentValueType" && p.LinkedTo.Count == 1);
+                // int and byte arguments are widened by the compiler
+                if (Single(value) is { ParentNode: K2Node_CallFunction { FunctionName: "Conv_IntToInt64" or "Conv_ByteToInt64" } widen, LinkedTo.Count: 1 })
+                {
+                    nodes.Add(widen);
+                    value = widen.GetFirstInputParam();
+                }
+                arguments.Add((name.Value, value));
+            }
+            if (!known) continue;
+
+            var parms = new List<GraphPin> { pattern };
+            pattern.SetName("Format");
+            foreach (var (name, value) in arguments)
+            {
+                var source = Single(value);
+                var pin = In(name, source?.PinType ?? MakePinType(PinType.Text));
+                if (source != null) Connect(source, pin);
+                parms.Add(pin);
+            }
+            result.SetName("Result");
+            parms.Add(result);
+            Replace(nodes, new K2Node_FormatText(arguments.Select(a => a.Name).ToList(), parms, format.NodeInstr) { FunctionFlags = format.FunctionFlags }, format);
+        }
+    }
+
+    // ---- helpers ----
+
+    /// <summary>Whether two inputs get the same value: the same constant, the same output, or equal pure expressions.</summary>
+    private static bool SameValue(GraphPin a, GraphPin b, int depth = 0)
+    {
+        if (depth > 32 || a.LinkedTo.Count != b.LinkedTo.Count || a.LinkedTo.Count > 1) return false;
+        if (a.LinkedTo.Count == 0) return a.Value == b.Value && a.ObjectPath == b.ObjectPath;
+        var (x, y) = (a.LinkedTo[0], b.LinkedTo[0]);
+        if (x == y) return true;
+        var (n, m) = (x.ParentNode, y.ParentNode);
+        if (n == m || !IsPure(n) || !IsPure(m) || n.NodeType != m.NodeType || n.Name != m.Name || n.Input.Count != m.Input.Count) return false;
+        if (n.Output.IndexOf(x) != m.Output.IndexOf(y)) return false;
+        if (n is K2Node_VariableGet g && m is K2Node_VariableGet h && (g.Property?.Name != h.Property?.Name || g.Property?.Owner != h.Property?.Owner)) return false;
+        return n.Input.Zip(m.Input).All(p => SameValue(p.First, p.Second, depth + 1));
+    }
+
+    private static bool IsPure(BPNode node) => node is not (K2Node_TemporaryVariable or K2Node_FunctionEntry) &&
+                                               !node.Input.Concat(node.Output).Any(p => p.PinType.PinCategory == PinType.exec);
+
+    private List<T> All<T>() where T : BPNode => _graph.Nodes.OfType<T>().Where(n => !_removed.Contains(n)).ToList();
+
+    private static GraphPin? Single(GraphPin? pin) => pin?.LinkedTo.Count == 1 ? pin.LinkedTo[0] : null;
+
+    private static GraphPin In(string name, GraphPinType type) => new(name, EEdGraphPinDirection.EGPD_Input, type);
+    private static GraphPin Out(string name, GraphPinType type) => new(name, EEdGraphPinDirection.EGPD_Output, type);
+
+    private static void Unlink(GraphPin pin)
+    {
+        foreach (var other in pin.LinkedTo.ToList())
+        {
+            other.Disconnect(pin);
+            pin.Disconnect(other);
+        }
+    }
+
+    private static void MoveLinks(GraphPin from, GraphPin to)
+    {
+        var links = from.LinkedTo.ToList();
+        Unlink(from);
+        foreach (var other in links) Connect(to, other);
+    }
+
+    private static void CopyValue(GraphPin from, GraphPin to)
+    {
+        Unlink(to);
+        to.Value = from.Value;
+        to.ObjectPath = from.ObjectPath;
+        foreach (var source in from.LinkedTo.ToList()) Connect(source, to);
+    }
+
+    private static void MoveValue(GraphPin from, GraphPin to)
+    {
+        to.Value = from.Value;
+        to.ObjectPath = from.ObjectPath;
+        MoveLinks(from, to);
+    }
+
+    private void Remove(BPNode node)
+    {
+        if (!_removed.Add(node)) return;
+        foreach (var pin in node.Input.Concat(node.Output).Where(p => p.ParentNode == node)) Unlink(pin);
+    }
+
+    /// <summary>Removes nodes and adds what they stood for. Pins that moved to the new node keep their links.</summary>
+    private void Replace(IEnumerable<BPNode> nodes, BPNode replacement, BPNode at)
+    {
+        foreach (var node in nodes) Remove(node);
+        (replacement.X, replacement.Y) = (at.X, at.Y);
+        _graph.AddNode(replacement);
+    }
+
+    /// <summary>Removes a pure node nothing uses any more, and what only it used.</summary>
+    private void Prune(BPNode? node)
+    {
+        if (node == null || !IsPure(node) || node.Output.Any(p => p.LinkedTo.Count > 0)) return;
+        var sources = node.Input.SelectMany(p => p.LinkedTo).Select(p => p.ParentNode).Distinct().ToList();
+        Remove(node);
+        foreach (var source in sources) Prune(source);
+    }
+
+    /// <summary>Takes a node out of the execution chain, joining what's before and after it.</summary>
+    private void RemoveFromExec(BPNode node)
+    {
+        var (before, after) = (node.ExecPin!.LinkedTo.ToList(), node.ExecOutPin!.LinkedTo.ToList());
+        var sources = node.Input.Where(p => p != node.ExecPin).SelectMany(p => p.LinkedTo).Select(p => p.ParentNode).Distinct().ToList();
+        Remove(node);
+        foreach (var from in before)
+        foreach (var to in after)
+            if (from.ParentNode != node && to.ParentNode != node && !from.LinkedTo.Contains(to)) Connect(from, to);
+        foreach (var source in sources) Prune(source);
+    }
+
+    /// <summary>"AIMoveTo" → "AI Move To".</summary>
+    private static string Title(string function) => Regex.Replace(function, "(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ");
+}
