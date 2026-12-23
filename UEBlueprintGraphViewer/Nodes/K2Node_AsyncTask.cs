@@ -15,8 +15,8 @@ namespace UEBlueprintGraphViewer.Nodes
         /// <summary>Class of the proxy object (declares the delegates).</summary>
         public string? ProxyClass;
         /// <summary>
-        /// Call that starts the proxy: Activate (UBlueprintAsyncActionBase), ReadyForActivation (gameplay tasks such as AI Move
-        /// To), or null when the factory starts it (Play Montage).
+        /// Call that starts the proxy: Activate (UBlueprintAsyncActionBase), ReadyForActivation (gameplay tasks), or null when
+        /// the factory starts it (Play Montage, AI MoveTo).
         /// </summary>
         public string? ActivateFunction;
 

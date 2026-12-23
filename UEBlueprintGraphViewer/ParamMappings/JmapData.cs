@@ -90,7 +90,7 @@ public class JmapData
             owner,
             prop.Type,
             GetPropertyFlags(prop.Flags),
-            prop.PropertyClass,
+            prop.MetaClass ?? prop.PropertyClass, // class pins: the base class, not "Class"
             prop.Container?.Type ?? prop.Inner?.Type ?? "None",
             prop.KeyProp?.Type ?? "None",
             prop.ValueProp?.Type ?? "None",
@@ -290,6 +290,10 @@ public class JmapData
         [JsonPropertyName("name")]
         public string Name { get; set; }
         
+        /// <summary>Class and soft class properties: the base class of the values.</summary>
+        [JsonPropertyName("meta_class")]
+        public string? MetaClass { get; set; }
+
         [JsonPropertyName("property_class")]
         public string? PropertyClass { get; set; }
         

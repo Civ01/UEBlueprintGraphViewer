@@ -161,8 +161,13 @@ internal sealed partial class NodeExpansions
                 parms.Add(pin);
             }
 
-            var isMontage = factory.FunctionName == "CreateProxyObjectForPlayMontage";
-            var node = new K2Node_AsyncTask(isMontage ? "Play Montage" : Title(factory.FunctionName), factory.FunctionName, factory.OuterName, parms, factory.NodeInstr)
+            var title = factory.FunctionName switch
+            {
+                "CreateProxyObjectForPlayMontage" => "Play Montage",
+                "CreateMoveToProxyObject" => "AI MoveTo",
+                var name => Title(name),
+            };
+            var node = new K2Node_AsyncTask(title, factory.FunctionName, factory.OuterName, parms, factory.NodeInstr)
             {
                 FunctionFlags = factory.FunctionFlags,
                 ProxyClass = proxy.PinType.PinSubCategoryObject,
@@ -395,6 +400,9 @@ internal sealed partial class NodeExpansions
             Single(assign.VariablePin) is { ParentNode: K2Node_TemporaryVariable temp, LinkedTo.Count: 1 } && temp.VarName.StartsWith(variable, StringComparison.Ordinal);
     }
 
+    private static readonly HashSet<string> ArgumentConversions =
+        ["Conv_IntToInt64", "Conv_ByteToInt64", "Conv_ByteToInt", "Conv_BoolToText", "Conv_NameToText", "Conv_StringToText", "Conv_ObjectToText"];
+
     /// <summary>UK2Node_FormatText: Format(pattern, Make Array of Make FormatArgumentData per argument).</summary>
     private void FormatTexts()
     {
@@ -424,11 +432,13 @@ internal sealed partial class NodeExpansions
                 }
                 nodes.Add(argument);
                 var value = argument.Input.Find(p => p.PinName.StartsWith("ArgumentValue", StringComparison.Ordinal) && p.PinName != "ArgumentValueType" && p.LinkedTo.Count == 1);
-                // int and byte arguments are widened by the compiler
-                if (Single(value) is { ParentNode: K2Node_CallFunction { FunctionName: "Conv_IntToInt64" or "Conv_ByteToInt64" } widen, LinkedTo.Count: 1 })
+                // The compiler widens int and byte arguments and turns bool, name, string and object ones into text. It only does
+                // that for wired arguments: a conversion with a typed-in value is the user's own node.
+                if (Single(value) is { ParentNode: K2Node_CallFunction conversion, LinkedTo.Count: 1 } && ArgumentConversions.Contains(conversion.FunctionName) &&
+                    conversion.GetFirstInputParam() is { LinkedTo.Count: 1 } converted)
                 {
-                    nodes.Add(widen);
-                    value = widen.GetFirstInputParam();
+                    nodes.Add(conversion);
+                    value = converted;
                 }
                 arguments.Add((name.Value, value));
             }
@@ -439,7 +449,7 @@ internal sealed partial class NodeExpansions
             foreach (var (name, value) in arguments)
             {
                 var source = Single(value);
-                var pin = In(name, source?.PinType ?? MakePinType(PinType.Text));
+                var pin = In(name, source?.PinType ?? MakePinType(PinType.Wildcard));
                 if (source != null) Connect(source, pin);
                 parms.Add(pin);
             }
