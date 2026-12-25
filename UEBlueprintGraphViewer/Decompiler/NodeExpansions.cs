@@ -24,7 +24,7 @@ internal sealed partial class NodeExpansions
     public static void Collapse(BPGraph graph, Action<string> onError)
     {
         var pass = new NodeExpansions(graph);
-        foreach (var step in new[] { pass.AsyncTasks, pass.LoadAssets, pass.SharedSelects, pass.IncrementInts, pass.CompareInts, pass.DoOnceResets, pass.FormatTexts })
+        foreach (var step in new[] { pass.AsyncTasks, pass.LoadAssets, pass.SharedSelects, pass.IncrementInts, pass.CompareInts, pass.DoOnceResets, pass.FormatTexts, pass.DataTableRows })
         {
             try
             {
@@ -456,6 +456,32 @@ internal sealed partial class NodeExpansions
             result.SetName("Result");
             parms.Add(result);
             Replace(nodes, new K2Node_FormatText(arguments.Select(a => a.Name).ToList(), parms, format.NodeInstr) { FunctionFlags = format.FunctionFlags }, format);
+        }
+    }
+
+    /// <summary>UK2Node_GetDataTableRow: GetDataTableRowFromName (not callable by users) → Branch on whether it found the row.</summary>
+    private void DataTableRows()
+    {
+        foreach (var call in All<K2Node_CallFunction>())
+        {
+            if (call.FunctionName != "GetDataTableRowFromName" || call.ExecPin == null) continue;
+            var table = call.Input.Find(p => p.PinName == "Table");
+            var rowName = call.Input.Find(p => p.PinName == "RowName");
+            var row = call.Output.Find(p => p.PinName == "OutRow");
+            var found = call.Output.Find(p => p.PinName == "ReturnValue");
+            if (table == null || rowName == null || row == null) continue;
+            if (Single(call.ExecOutPin)?.ParentNode is not K2Node_IfThenElse branch || Single(branch.ExecPin) != call.ExecOutPin ||
+                Single(found) is not { } condition || condition.ParentNode != branch) continue;
+
+            table.SetName("DataTable");
+            row.SetName("ReturnValue");
+            row.PinFriendlyName = "Out Row";
+            var notFound = new GraphPin("RowNotFound", EEdGraphPinDirection.EGPD_Output, MakePinType(PinType.exec), "Row Not Found");
+            var node = new K2Node_GetDataTableRow([notFound, table, rowName, row], call.NodeInstr) { FunctionFlags = call.FunctionFlags };
+            MoveLinks(call.ExecPin, node.ExecPin!);
+            MoveLinks(branch.Output.Find(p => p.PinName == "then")!, node.ExecOutPin!);
+            MoveLinks(branch.Output.Find(p => p.PinName == "else")!, notFound);
+            Replace([call, branch], node, call);
         }
     }
 
