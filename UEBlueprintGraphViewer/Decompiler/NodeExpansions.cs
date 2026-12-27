@@ -170,6 +170,7 @@ internal sealed partial class NodeExpansions
             var node = new K2Node_AsyncTask(title, factory.FunctionName, factory.OuterName, parms, factory.NodeInstr)
             {
                 FunctionFlags = factory.FunctionFlags,
+                DeclaringClass = factory.DeclaringClass,
                 ProxyClass = proxy.PinType.PinSubCategoryObject,
                 ActivateFunction = activate?.FunctionName,
             };
@@ -215,7 +216,7 @@ internal sealed partial class NodeExpansions
             var completedPin = Out("Completed", MakePinType(PinType.exec));
             foreach (var next in completed.LinkedTo) Connect(completedPin, next);
 
-            var node = new K2Node_LoadAsset(isClass, [completedPin, asset, result], call.NodeInstr) { FunctionFlags = call.FunctionFlags };
+            var node = new K2Node_LoadAsset(isClass, [completedPin, asset, result], call.NodeInstr) { FunctionFlags = call.FunctionFlags, DeclaringClass = call.DeclaringClass };
             if (Single(call.ExecPin) is { ParentNode: K2Node_ExecutionSequence { Output.Count: 2 } sequence } from && from == sequence.Output[0])
             {
                 nodes.Add(sequence);
@@ -455,7 +456,7 @@ internal sealed partial class NodeExpansions
             }
             result.SetName("Result");
             parms.Add(result);
-            Replace(nodes, new K2Node_FormatText(arguments.Select(a => a.Name).ToList(), parms, format.NodeInstr) { FunctionFlags = format.FunctionFlags }, format);
+            Replace(nodes, new K2Node_FormatText(arguments.Select(a => a.Name).ToList(), parms, format.NodeInstr) { FunctionFlags = format.FunctionFlags, DeclaringClass = format.DeclaringClass }, format);
         }
     }
 
@@ -477,7 +478,7 @@ internal sealed partial class NodeExpansions
             row.SetName("ReturnValue");
             row.PinFriendlyName = "Out Row";
             var notFound = new GraphPin("RowNotFound", EEdGraphPinDirection.EGPD_Output, MakePinType(PinType.exec), "Row Not Found");
-            var node = new K2Node_GetDataTableRow([notFound, table, rowName, row], call.NodeInstr) { FunctionFlags = call.FunctionFlags };
+            var node = new K2Node_GetDataTableRow([notFound, table, rowName, row], call.NodeInstr) { FunctionFlags = call.FunctionFlags, DeclaringClass = call.DeclaringClass };
             MoveLinks(call.ExecPin, node.ExecPin!);
             MoveLinks(branch.Output.Find(p => p.PinName == "then")!, node.ExecOutPin!);
             MoveLinks(branch.Output.Find(p => p.PinName == "else")!, notFound);

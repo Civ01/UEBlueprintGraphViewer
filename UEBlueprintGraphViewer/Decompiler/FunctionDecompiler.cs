@@ -46,38 +46,46 @@ namespace UEBlueprintGraphViewer.Decompiler
             node.DelegateName = data.DelegateName;
             try
             {
-                var asset = GlobalContext.CurrentAsset;
-                var component = asset.LoadedProperties.GetValueOrDefault(data.ComponentName)
-                                ?? asset.ParentProperties.Find(p => string.Equals(p.Name, data.ComponentName, StringComparison.OrdinalIgnoreCase));
-                if (component == null && GlobalContext.Game.Jmap is { } mappings)
-                {
-                    for (var parent = mappings.GetObjectData(asset.SuperStruct); parent != null && component == null; parent = parent.SuperStruct)
-                        component = parent.Properties.GetValueOrDefault(data.ComponentName);
-                }
+                var component = FindMember(GlobalContext.CurrentAsset.GeneratedClass, data.ComponentName);
                 var componentClass = component?.PinType.PinSubCategoryObject;
-                if (string.IsNullOrEmpty(componentClass) || componentClass == "None")
-                {
-                    // Graph decompilation doesn't load the class's properties; read the component's object property directly.
-                    var own = asset.GeneratedClass?.ChildProperties?.OfType<CUE4Parse.UE4.Objects.UObject.FObjectProperty>()
-                        .FirstOrDefault(p => string.Equals(p.Name.Text, data.ComponentName, StringComparison.OrdinalIgnoreCase));
-                    componentClass = own?.PropertyClass?.ResolvedObject?.GetPathName();
-                }
                 if (string.IsNullOrEmpty(componentClass) || componentClass == "None") return;
                 node.ComponentClass = componentClass;
 
-                for (var cls = GlobalContext.Game.Jmap?.GetObjectData(componentClass); cls != null; cls = cls.SuperStruct)
-                {
-                    if (cls.Properties.GetValueOrDefault(data.DelegateName) is not { } del) continue;
-                    node.DelegateOwnerClass = del.Owner;
-                    node.SignatureFunction = string.IsNullOrEmpty(del.DelegateSignatureFunction) ? null : del.DelegateSignatureFunction;
-                    node.SignatureOuter = string.IsNullOrEmpty(del.DelegateSignatureObjectPath) ? null : del.DelegateSignatureObjectPath;
-                    break;
-                }
+                // A component's class can be a Blueprint, with dispatchers of its own or of its parents.
+                var del = componentClass.Starts("/Script/")
+                    ? FindNativeMember(componentClass, data.DelegateName)
+                    : FindMember(component!.PropertyClassPackageIndex?.Load<UStruct>(), data.DelegateName);
+                if (del == null) return;
+                node.DeclaringClass = node.DelegateOwnerClass = del.Owner;
+                node.SignatureFunction = string.IsNullOrEmpty(del.DelegateSignatureFunction) ? null : del.DelegateSignatureFunction;
+                node.SignatureOuter = string.IsNullOrEmpty(del.DelegateSignatureObjectPath) ? null : del.DelegateSignatureObjectPath;
             }
             catch (Exception)
             {
                 // Optional data: the graph is still complete without it.
             }
+        }
+
+        /// <summary>A property of a class or its parents: from the archives as far as they go, then from the mappings.</summary>
+        private PropertyData? FindMember(UStruct? type, string name)
+        {
+            for (var depth = 0; type != null && depth < 64; depth++)
+            {
+                if (type.ChildProperties?.OfType<FProperty>().FirstOrDefault(p => string.Equals(p.Name.Text, name, StringComparison.OrdinalIgnoreCase)) is { } property)
+                    return new PropertyData(property, type);
+                var parent = type.SuperStruct?.ResolvedObject?.GetPathName();
+                if (parent == null) return null;
+                if (parent.Starts("/Script/")) return FindNativeMember(parent, name);
+                type = type.SuperStruct!.Load<UStruct>();
+            }
+            return null;
+        }
+
+        private PropertyData? FindNativeMember(string classPath, string name)
+        {
+            for (var type = GlobalContext.Game.Jmap?.GetObjectData(classPath); type != null; type = type.SuperStruct)
+                if (type.Properties.GetValueOrDefault(name) is { } property) return property;
+            return null;
         }
 
         public FunctionDecompiler(Asset asset, GameSettings game, UFunction func)
@@ -776,12 +784,12 @@ namespace UEBlueprintGraphViewer.Decompiler
                                 or "/Script/Engine.KismetSystemLibrary"
                                 or "/Script/Engine.InputDeviceLibrary" &&
                             PromotableOperators.Any(o => func.Name.Starts($"{o.Key}_")))
-                            return new K2Node_PromotableOperator(func.Name, parms, instr) { OuterName = func.Outer.Name, FunctionFlags = func.Flags };
+                            return new K2Node_PromotableOperator(func.Name, parms, instr) { OuterName = func.Outer.Name, FunctionFlags = func.Flags, DeclaringClass = func.Outer.Name };
 
                         if (func.Outer.Name == "/Script/Engine.KismetArrayLibrary" && func.Name.Starts("Array_"))
-                            return new K2Node_CallArrayFunction(func, parms, instr, func.IsPure) { FunctionFlags = func.Flags };
+                            return new K2Node_CallArrayFunction(func, parms, instr, func.IsPure) { FunctionFlags = func.Flags, DeclaringClass = func.Outer.Name };
                         
-                        return new K2Node_CallFunction(func.Name, func.Outer.Name, parms, instr, func.IsPure) { FunctionFlags = func.Flags };
+                        return new K2Node_CallFunction(func.Name, func.Outer.Name, parms, instr, func.IsPure) { FunctionFlags = func.Flags, DeclaringClass = func.Outer.Name };
                     }
                 case EX_VirtualFunction virtualFunc:
                     {
@@ -800,7 +808,7 @@ namespace UEBlueprintGraphViewer.Decompiler
 
                         List<GraphPin> parms = ParseArgs(virtualFunc.Parameters, func.Params);
 
-                        return new K2Node_CallFunction(funcName, PreferFullPath(targetConstPathName, targetConst), parms, instr, func.IsPure) { FunctionFlags = func.Flags };
+                        return new K2Node_CallFunction(funcName, PreferFullPath(targetConstPathName, targetConst), parms, instr, func.IsPure) { FunctionFlags = func.Flags, DeclaringClass = func.Outer.Name };
                     }
                 case EX_CallMulticastDelegate callDelegate:
                     {
@@ -808,22 +816,22 @@ namespace UEBlueprintGraphViewer.Decompiler
                         var func = FindFunctionInAsset(data.SignatureObject, data.SignaturePath, data.SignatureName);
                         List<PropertyData> properties = func!.Params;
                         List<GraphPin> parms = ParseArgs(callDelegate.Parameters, properties);
-                        return new K2Node_CallDelegate(data, parms, instr);
+                        return new K2Node_CallDelegate(data, parms, instr) { DeclaringClass = data.Owner };
                     }
                 case EX_ClearMulticastDelegate clearDelegate:
                     {
                         DelegateData data = GetDelegateInfo(clearDelegate.DelegateToClear, null);
-                        return new K2Node_ClearDelegate(data, instr);
+                        return new K2Node_ClearDelegate(data, instr) { DeclaringClass = data.Owner };
                     }
                 case EX_AddMulticastDelegate addDelegate:
                     {
                         DelegateData data = GetDelegateInfo(addDelegate.Delegate, addDelegate.DelegateToAdd);
-                        return new K2Node_AddDelegate(data, instr);
+                        return new K2Node_AddDelegate(data, instr) { DeclaringClass = data.Owner };
                     }
                 case EX_RemoveMulticastDelegate removeDelegate:
                     {
                         DelegateData data = GetDelegateInfo(removeDelegate.Delegate, removeDelegate.DelegateToAdd);
-                        return new K2Node_RemoveDelegate(data, instr);
+                        return new K2Node_RemoveDelegate(data, instr) { DeclaringClass = data.Owner };
                     }
                 case EX_BindDelegate bindDelegate:
                     {

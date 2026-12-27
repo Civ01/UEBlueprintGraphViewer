@@ -44,6 +44,12 @@ namespace UEBlueprintGraphViewer.Nodes
 
         /// <summary>Flags of the function this node calls, or of the graph's own function for an entry/event node; null when unknown.</summary>
         public CUE4Parse.UE4.Objects.UObject.EFunctionFlags? FunctionFlags;
+
+        /// <summary>
+        /// Path of the class that declares the function or dispatcher this node uses. A call's own owner is the class it's called on,
+        /// which may only inherit the function. Null when unknown or when the node has no such member.
+        /// </summary>
+        public string? DeclaringClass;
     
         public ChangeStatus ChangeStatus;
         
