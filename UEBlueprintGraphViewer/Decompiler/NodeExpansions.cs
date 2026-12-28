@@ -39,8 +39,9 @@ internal sealed partial class NodeExpansions
     }
 
     /// <summary>
-    /// Removes temporaries that carry one value to one place: set at most once and read once. Repeats, because a value can
-    /// pass through several of them, and joins the execution around the removed assignments.
+    /// Removes the compiler's temporaries that carry one value to one place: set at most once and read once. Repeats, because
+    /// a value can pass through several of them, and joins the execution around the removed assignments.
+    /// Local variable and Assign nodes placed in the graph (they can be pasted there from a macro) stay.
     /// </summary>
     public static void ClearSingleUseTemps(BPGraph graph)
     {
@@ -52,7 +53,7 @@ internal sealed partial class NodeExpansions
             {
                 var writers = temp.VarPin.LinkedTo.Where(IsWrite).ToList();
                 var readers = temp.VarPin.LinkedTo.Where(p => !IsWrite(p)).ToList();
-                if (writers.Count > 1 || readers.Count != 1) continue;
+                if (writers.Count > 1 || readers.Count != 1 || !IsCompilers(readers[0], writers)) continue;
                 pass.Remove(temp);
                 if (writers.Count == 1)
                 {
@@ -64,6 +65,19 @@ internal sealed partial class NodeExpansions
             }
         }
         graph.Nodes.RemoveAll(pass._removed.Contains);
+    }
+
+    /// <summary>
+    /// The compiler makes such temporaries for a Select's inputs and for values passed by reference (set right before the
+    /// call, or not at all for an empty default). In The Isle's 304 there is no other kind.
+    /// </summary>
+    private static bool IsCompilers(GraphPin reader, List<GraphPin> writers)
+    {
+        if (reader.ParentNode is K2Node_Select) return true;
+        if (!reader.PinType.IsReference) return false;
+        if (writers.Count == 0) return true;
+        var assigns = writers.Select(w => (K2Node_AssignmentStatement) w.ParentNode).ToHashSet();
+        return (reader.ParentNode.ExecPin != null ? [reader.ParentNode] : ExecUsers(reader.ParentNode)).Any(n => AssignedJustBefore(n, assigns) != null);
     }
 
     private static bool IsWrite(GraphPin pin) => pin.ParentNode is K2Node_AssignmentStatement assign && assign.VariablePin == pin;

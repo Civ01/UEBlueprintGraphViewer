@@ -5,12 +5,16 @@ using UEBlueprintGraphViewer.Nodes;
 namespace UEBlueprintGraphViewer.Decompiler;
 
 /// <summary>
-/// Describes compiler temporaries that weren't folded back into a macro or special node. Their names, the nodes using
-/// them and the event they belong to usually tell which node they came from.
+/// Describes local variables that weren't folded back into a macro or special node: placed in the graph, the content of a
+/// macro of the game, or an unknown node's. Their names, the nodes using them and the event they belong to help to tell.
 /// </summary>
 internal static class LeftoverTemps
 {
     private const int MaxUsers = 6;
+
+    /// <summary>The nodes that are no use as they are: variables nothing uses, and assignments to nothing.</summary>
+    public static List<BPNode> Loose(IEnumerable<BPNode> nodes) => nodes.Where(n =>
+        n is K2Node_TemporaryVariable { VarPin.LinkedTo.Count: 0 } or K2Node_AssignmentStatement { VariablePin.LinkedTo.Count: 0 }).ToList();
 
     /// <summary>One line per variable: <c>Temp_bool_IsClosed_Variable (Bool) in ReceiveBeginPlay: set by Assign @120 (= true); read by Branch @95</c>.</summary>
     public static IEnumerable<string> Describe(IReadOnlyList<BPNode> tempNodes)

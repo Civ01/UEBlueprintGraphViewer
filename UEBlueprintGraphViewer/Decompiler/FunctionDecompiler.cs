@@ -155,11 +155,11 @@ namespace UEBlueprintGraphViewer.Decompiler
             if (GlobalContext.IsClearingTempVars)
                 NodeExpansions.ClearSingleUseTemps(Graph);
 
-            var tempNodes = Graph.Nodes.Where(o => o is K2Node_TemporaryVariable or K2Node_AssignmentStatement).ToList();
-            if (tempNodes.Count > 0)
-                _result.AddProblem($"Found direct local variables calls. " +
-                                   $"There is probably some unknown macro or unsupported special node.\n" +
-                                   string.Join("\n", LeftoverTemps.Describe(tempNodes)), null, false);
+            // Connected ones are ordinary nodes: someone placed them, or they're the content of a macro of the game.
+            var loose = LeftoverTemps.Loose(Graph.Nodes);
+            if (loose.Count > 0)
+                _result.AddProblem("Found local variables that aren't connected. Something about them wasn't understood.\n" +
+                                   string.Join("\n", LeftoverTemps.Describe(loose)), null, false);
 
             return _result;
         }
