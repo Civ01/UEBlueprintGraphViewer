@@ -17,6 +17,9 @@ namespace UEBlueprintGraphViewer.Decompiler
         public readonly List<int> ParsedInstructions = [];
         public readonly HashSet<int> ParsedInstructionsCanVisitAgain = [];
         
+        /// <summary>Variables (owner, name) whose class isn't in the archives or the mappings.</summary>
+        public readonly HashSet<(string Owner, string Name)> UnresolvedVariables = [];
+
         public bool IsParsingMacros = true;
         public bool IsClearingTempVars = true;
 

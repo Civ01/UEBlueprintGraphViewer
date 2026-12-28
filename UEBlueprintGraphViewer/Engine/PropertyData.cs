@@ -31,6 +31,13 @@ namespace UEBlueprintGraphViewer.Engine
 
         public string DefaultValue;
 
+        /// <summary>The class that declares it isn't in the archives or the mappings: only name and owner are known.</summary>
+        public bool IsUnresolved;
+
+        /// <summary>A variable of which only the name is known. Its pins are wildcards until something they're connected to gives them a type.</summary>
+        public static PropertyData Unresolved(string name, string owner) =>
+            new((PropertyContainer?) null, null) { Name = name, Owner = owner, IsUnresolved = true, PinType = Utils.MakePinType(EngineBPData.PinType.Wildcard) };
+
         public override string ToString()
         {
             return $"{PinType.ContainerType} {PinType.PinCategory} {Name}";

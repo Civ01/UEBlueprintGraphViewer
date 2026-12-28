@@ -31,6 +31,12 @@ namespace UEBlueprintGraphViewer.Decompiler
 
         DecompilationResult _result;
 
+        private readonly HashSet<BPNode> _unresolvedCalls = [];
+        private readonly HashSet<(string? Class, string Function)> _unresolvedFunctions = [];
+
+        // Not empty: that would mean self.
+        private const string UnknownClass = "?";
+
         public FunctionDecompiler(GlobalDecompilerContext globalContext)
         {
             GlobalContext = globalContext;
@@ -138,6 +144,7 @@ namespace UEBlueprintGraphViewer.Decompiler
             }
 
             CheckUnreachedPoints();
+            ReportUnresolvedVariables();
             
             if (GlobalContext.IsParsingMacros)
             {
@@ -155,6 +162,37 @@ namespace UEBlueprintGraphViewer.Decompiler
                                    string.Join("\n", LeftoverTemps.Describe(tempNodes)), null, false);
 
             return _result;
+        }
+
+        private void ReportUnresolvedVariables()
+        {
+            if (GlobalContext.UnresolvedVariables.Count == 0) return;
+
+            foreach (var branch in Graph.Nodes.OfType<K2Node_IfThenElse>())
+                if (branch.Input.Find(o => o.PinName == "Condition") is { } condition)
+                    GiveType(condition, MakePinType(PinType.Bool));
+
+            _result.AddProblem("Variables of classes that aren't in the archives or the mappings: " +
+                               "their types are taken from what they're connected to, or unknown (gray)\n" +
+                               string.Join("\n", GlobalContext.UnresolvedVariables.GroupBy(o => o.Owner).Select(o =>
+                                   $"{(o.Key == "" ? "unknown class" : o.Key)}: {string.Join(", ", o.Select(v => v.Name))}")), null, false);
+        }
+
+        /// <summary>Gives the pin and the unresolved variables it's connected to a type, if they have none yet.</summary>
+        internal static void GiveType(GraphPin pin, GraphPinType type)
+        {
+            if (pin.PinType.PinCategory != PinType.Wildcard || type.PinCategory is PinType.Wildcard or PinType.Unknown) return;
+            var sources = pin.LinkedTo.Where(o => o.PinType.PinCategory == PinType.Wildcard && o.ParentNode is K2Node_VariableGet { Property.IsUnresolved: true }).ToList();
+            if (sources.Count == 0) return;
+
+            type.IsReference = false;
+            pin.PinType = type;
+            foreach (var source in sources)
+            {
+                source.PinType = type;
+                foreach (var other in source.LinkedTo.Where(o => o.PinType.PinCategory == PinType.Wildcard))
+                    other.PinType = type;
+            }
         }
 
         private void DecompileUbergraph()
@@ -292,7 +330,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                 
                 // remove temp variables at the start
                 // looks bad but i can't find a way other than hardcode it
-                if (data.Type == InputEventType.Key)
+                if (data.Type is InputEventType.Key or InputEventType.InputAction)
                 {
                     if (jump.Destination.Instructions[0] is EX_Let let && ToName(let.Property).StartsWith("Temp_struct_Variable"))
                     {
@@ -612,7 +650,8 @@ namespace UEBlueprintGraphViewer.Decompiler
             return null;
         }
 
-        public List<GraphPin> ParseArgs(KismetExpression[] parameters, List<PropertyData> properties)
+        /// <param name="hasRealTypes">False for functions that take any type (array library): their declared types mean nothing.</param>
+        public List<GraphPin> ParseArgs(KismetExpression[] parameters, List<PropertyData> properties, bool hasRealTypes = true)
         {
             List<GraphPin> args = [];
 
@@ -627,6 +666,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                 if (property.IsInputParam())
                 {
                     pin = ArgToPin(parameters[i], property.Name);
+                    if (hasRealTypes) GiveType(pin, property.PinType);
                     
                     // hide self target pin
                     if (i == 0 && parameters[i] is EX_Self)
@@ -774,7 +814,8 @@ namespace UEBlueprintGraphViewer.Decompiler
                         if (func == null)
                             return UnresolvedCall(finalFunc.StackNode.Name, funcOuter?.GetPathName() ?? "?", finalFunc.Parameters, instr, finalFunc is EX_CallMath);
 
-                        List<GraphPin> parms = ParseArgs(finalFunc.Parameters, func.Params);
+                        List<GraphPin> parms = ParseArgs(finalFunc.Parameters, func.Params,
+                            func.Outer.Name is not ("/Script/Engine.KismetArrayLibrary" or "/Script/Engine.BlueprintMapLibrary" or "/Script/Engine.BlueprintSetLibrary"));
 
                         if (finalFunc is EX_CallMath &&
                             finalFunc.Parameters.Length == 2 &&
@@ -806,7 +847,8 @@ namespace UEBlueprintGraphViewer.Decompiler
                         if (func == null)
                             return UnresolvedCall(funcName, PreferFullPath(targetConstPathName, targetConst), virtualFunc.Parameters, instr, false);
 
-                        List<GraphPin> parms = ParseArgs(virtualFunc.Parameters, func.Params);
+                        List<GraphPin> parms = ParseArgs(virtualFunc.Parameters, func.Params,
+                            func.Outer.Name is not ("/Script/Engine.KismetArrayLibrary" or "/Script/Engine.BlueprintMapLibrary" or "/Script/Engine.BlueprintSetLibrary"));
 
                         return new K2Node_CallFunction(funcName, PreferFullPath(targetConstPathName, targetConst), parms, instr, func.IsPure) { FunctionFlags = func.Flags, DeclaringClass = func.Outer.Name };
                     }
@@ -814,8 +856,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                     {
                         DelegateData data = GetDelegateInfo(callDelegate.Delegate, null);
                         var func = FindFunctionInAsset(data.SignatureObject, data.SignaturePath, data.SignatureName);
-                        List<PropertyData> properties = func!.Params;
-                        List<GraphPin> parms = ParseArgs(callDelegate.Parameters, properties);
+                        List<GraphPin> parms = func != null ? ParseArgs(callDelegate.Parameters, func.Params) : InferArgs(callDelegate.Parameters, null);
                         return new K2Node_CallDelegate(data, parms, instr) { DeclaringClass = data.Owner };
                     }
                 case EX_ClearMulticastDelegate clearDelegate:
@@ -888,7 +929,11 @@ namespace UEBlueprintGraphViewer.Decompiler
                         }
                         else
                         {
-                            if (contextPin.Property.PropertyClassPackageIndex == null)
+                            if (contextPin.Property is not { IsUnresolved: false })
+                            {
+                                targetPath = UnknownClass;
+                            }
+                            else if (contextPin.Property.PropertyClassPackageIndex == null)
                             {
                                 target = new UScriptClass(contextPin.Property.PinType.PinSubCategoryObject);
                                 targetPath = contextPin.Property.PinType.PinSubCategoryObject;
@@ -970,17 +1015,26 @@ namespace UEBlueprintGraphViewer.Decompiler
         /// </summary>
         private BPNode UnresolvedCall(string funcName, string outerPath, KismetExpression[] parameters, KismetExpression instr, bool pure)
         {
-            _result.AddProblem($"Function {funcName} not found in {outerPath}: its pins are inferred from the call (input names unknown)", null, false);
+            // Once per function, not per call.
+            if (_unresolvedFunctions.Add((outerPath, funcName)))
+                _result.AddProblem($"Function {funcName} not found in {(outerPath is null or "" or UnknownClass ? "a class that isn't loaded" : outerPath)}: its pins are inferred from the call (input names unknown)", null, false);
 
-            var prefix = $"CallFunc_{funcName}_";
+            var call = new K2Node_CallFunction(funcName, outerPath, InferArgs(parameters, $"CallFunc_{funcName}_"), instr, pure);
+            _unresolvedCalls.Add(call);
+            return call;
+        }
+
+        /// <param name="outputPrefix">What the compiler names the temporaries for outputs after; null if there are none.</param>
+        private List<GraphPin> InferArgs(KismetExpression[] parameters, string? outputPrefix)
+        {
             List<GraphPin> parms = [];
             for (int i = 0; i < parameters.Length; i++)
             {
                 var arg = parameters[i];
-                if (arg is EX_LocalVariable or EX_LocalOutVariable && VarInstrToName(arg) is { } varName && varName.StartsWith(prefix, StringComparison.Ordinal))
+                if (outputPrefix != null && arg is EX_LocalVariable or EX_LocalOutVariable && VarInstrToName(arg) is { } varName && varName.StartsWith(outputPrefix, StringComparison.Ordinal))
                 {
                     var local = VarInstrToProperty(arg, GlobalContext);
-                    var outName = varName[prefix.Length..];
+                    var outName = varName[outputPrefix.Length..];
                     var flags = EPropertyFlags.Parm | EPropertyFlags.OutParm | (outName == "ReturnValue" ? EPropertyFlags.ReturnParm : 0);
                     var outPin = new GraphPin(outName, EEdGraphPinDirection.EGPD_Output, local.PinType) { Property = local.Renamed(outName, flags) };
                     LocalVars.Create(varName, outPin);
@@ -994,11 +1048,12 @@ namespace UEBlueprintGraphViewer.Decompiler
                 parms.Add(inPin);
             }
 
-            return new K2Node_CallFunction(funcName, outerPath, parms, instr, pure);
+            return parms;
         }
 
         private FunctionData? FindFunctionInAsset(UObject? obj, string pathName, string funcName)
         {
+            if (string.IsNullOrEmpty(funcName)) return null;
             if (obj is UScriptClass || (obj is null && pathName.Starts("/Script/")))
             {
                 return GlobalContext.Game.Jmap.GetFunctionData(pathName, funcName);
@@ -1117,11 +1172,15 @@ namespace UEBlueprintGraphViewer.Decompiler
             // don't make node for temp primitive cast params, just define its value
             if (assignment is EX_Cast cast)
             {
-                LocalVars.Create(property.Name, ArgToPin(cast.Target).LinkedTo.First());
+                var castPin = ArgToPin(cast.Target);
+                if (cast.ConversionType is ECastToken.CST_FloatToDouble) GiveType(castPin, MakePinType(PinType.Float));
+                else if (cast.ConversionType is ECastToken.CST_DoubleToFloat) GiveType(castPin, MakePinType(PinType.Double));
+                LocalVars.Create(property.Name, castPin.LinkedTo.First());
                 return null;
             }
 
             GraphPin valuePin = ArgToPin(assignment, property.Name);
+            GiveType(valuePin, property.PinType);
 
             // don't make node for output params, just define its value
             if (property.IsOutParam())
@@ -1152,10 +1211,20 @@ namespace UEBlueprintGraphViewer.Decompiler
                 throw new DecompilerException($"Set return value of non-function. Node - {node?.Name} ({ex.StatementIndex})");
 
             if (node.Output.Find(o => o.PinName == "ReturnValue") is not { } returnValuePin)
+            {
+                if (_unresolvedCalls.Contains(node))
+                {
+                    returnValuePin = new GraphPin("ReturnValue", EEdGraphPinDirection.EGPD_Output, prop.PinType)
+                        { Property = prop.Renamed("ReturnValue", EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm) };
+                    node.AddOutputPin(returnValuePin);
+                    LocalVars.Create(prop.Name, returnValuePin);
+                    return node;
+                }
                 throw new DecompilerException($"LetFunctionValue: failed to find ReturnValue pin for node {node.Name} ({ex.StatementIndex})");
+            }
 
             // ignore int as it can be pointer to object
-            if (returnValuePin.PinType.PinCategory != PinType.Int && prop.PinType.PinCategory != PinType.Int && returnValuePin.PinType.PinCategory != prop.PinType.PinCategory)
+            if (!prop.IsUnresolved && returnValuePin.PinType.PinCategory != PinType.Int && prop.PinType.PinCategory != PinType.Int && returnValuePin.PinType.PinCategory != prop.PinType.PinCategory)
                 throw new DecompilerException($"LetFunctionValue: node {node.Name} return type is {returnValuePin.PinType.PinCategory} but expected is {prop.PinType.PinCategory} ({ex.StatementIndex})");
 
             LocalVars.Create(prop.Name, returnValuePin);

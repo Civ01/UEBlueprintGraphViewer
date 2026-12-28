@@ -84,8 +84,17 @@ namespace UEBlueprintGraphViewer.Engine
                     return prop!;
             }
             
-            PropertyData newProp = ToProperty(pointer);
-            return newProp;
+            try
+            {
+                return ToProperty(pointer);
+            }
+            catch (DecompilerException) when (!string.IsNullOrEmpty(name) && name != "None")
+            {
+                // A variable of a class that isn't loaded (e.g. a client-only widget in a server's archives): carry on without its type.
+                var owner = (pointer.bNew ? pointer.New!.ResolvedOwner?.ResolvedObject : pointer.Old!.ResolvedObject?.Outer)?.GetPathName() ?? "";
+                global.UnresolvedVariables.Add((owner, name));
+                return PropertyData.Unresolved(name, owner);
+            }
         }
 
         public static PropertyData KismetPointerToPropertyUnknownType(FKismetPropertyPointer pointer, GameSettings game)
