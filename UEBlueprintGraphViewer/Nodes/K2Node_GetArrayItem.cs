@@ -16,7 +16,7 @@ namespace UEBlueprintGraphViewer.Nodes
             ShowNameAsBody = true;
             this.ArrayPin = ArrayPin;
             this.IndexPin = IndexPin;
-            VarPin = new GraphPin("", EEdGraphPinDirection.EGPD_Output, MakePinType(ArrayPin.PinType.PinCategory)); ;
+            VarPin = new GraphPin("", EEdGraphPinDirection.EGPD_Output, ElementType(ArrayPin.PinType));
             MakePins();
         }
 

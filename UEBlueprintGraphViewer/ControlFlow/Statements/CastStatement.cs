@@ -104,6 +104,7 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
                 _ => throw new DecompilerException($"Unknown cast instruction type - {cast.GetType()}", Context),
             };
             node.ClassPath = classPath;
+            node.AsObjectPin.PinType.PinSubCategoryObject = classPath;
             return node;
         }
         

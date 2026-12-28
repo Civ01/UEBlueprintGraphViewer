@@ -31,6 +31,14 @@ namespace UEBlueprintGraphViewer.Engine
             return new() { PinCategory = type };
         }
 
+        /// <summary>The type of an array's or set's elements.</summary>
+        public static GraphPinType ElementType(GraphPinType container)
+        {
+            container.ContainerType = EngineEnums.EPinContainerType.None;
+            container.IsReference = false;
+            return container;
+        }
+
         public static uint GetUbergraphEntryPoint(KismetExpression[] script)
         {
             KismetExpression? entryPoint = script[^3] switch
@@ -238,8 +246,9 @@ namespace UEBlueprintGraphViewer.Engine
                     break;
                 case EX_StructConst exp:
                     value = exp.GetStructValue(game);
-                    pinType = PinType.Struct;
-                    break;
+                    type = MakePinType(PinType.Struct);
+                    type.PinSubCategoryObject = exp.Struct.ResolvedObject?.GetPathName() ?? "";
+                    return true;
                 case EX_MapConst exp:
                     value = "";
                     // can only be empty

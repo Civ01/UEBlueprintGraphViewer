@@ -1141,9 +1141,10 @@ namespace UEBlueprintGraphViewer
                     foreach (var pin2 in linkedPins)
                     {
                         newPin.Value = pin2.Value;
+                        if (pin2.IsOutput) newPin.PinType = pin2.PinType;
                         foreach (var pin3 in pin2.LinkedTo)
                         {
-                            newPin.PinType = pin3.PinType;
+                            if (pin2.IsInput) newPin.PinType = pin3.PinType;
                             Utils.Connect(newPin, pin3);
                         }
                     }

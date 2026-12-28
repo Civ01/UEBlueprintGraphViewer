@@ -38,11 +38,16 @@ namespace UEBlueprintGraphViewer.Engine
             List<string>? properties = null;
             var struc = ex.Struct.Load();
             
-            if (struc is UScriptClass or UScriptStruct && game.Jmap.TryFindProperties(ex.Struct, out List<PropertyData>? props))
+            var isNative = struc is UScriptClass or UScriptStruct;
+            if (isNative && game.Jmap.TryFindProperties(ex.Struct, out List<PropertyData>? props))
                 properties = [.. props!.Where(o => !o.Flags.HasFlag(EPropertyFlags.Transient)).Select(o => o.Name)];
             
             if (properties == null && struc is UStruct str)
                 properties = [.. PropertiesUtils.GetStructProperties(str).Where(o => !o.Flags.HasFlag(EPropertyFlags.Transient)).Select(o => o.Name)];
+            
+            // Without a .jmap: only the values, as nothing says which members are transient (not in constants).
+            if (isNative && !game.Jmap.HasFunctions && properties?.Count != ex.Properties.Length)
+                properties = [.. ex.Properties.Select(_ => "")];
             
             if (properties == null)
                 throw new DecompilerException($"Failed to find struct EX_StructConst is referencing to. Struct: {PackageIndexToName(ex.Struct)}");
@@ -54,7 +59,7 @@ namespace UEBlueprintGraphViewer.Engine
             for (int i = 0; i < ex.Properties.Length; i++)
             {
                 ParseConstExpr(ex.Properties[i], game, out string value, out _);
-                parms.Add($"{StructMemberNameToFriendlyName(properties![i])}={value}");
+                parms.Add(properties[i] == "" ? value : $"{StructMemberNameToFriendlyName(properties[i])}={value}");
             }
 
             return $"({string.Join("; ", parms)})";

@@ -74,7 +74,8 @@ internal sealed partial class NodeExpansions
     private static bool IsCompilers(GraphPin reader, List<GraphPin> writers)
     {
         if (reader.ParentNode is K2Node_Select) return true;
-        if (!reader.PinType.IsReference) return false;
+        // A call without flags is one whose function isn't known, so neither is what it takes by reference.
+        if (!reader.PinType.IsReference && reader.ParentNode is not K2Node_CallFunction { FunctionFlags: null }) return false;
         if (writers.Count == 0) return true;
         var assigns = writers.Select(w => (K2Node_AssignmentStatement) w.ParentNode).ToHashSet();
         return (reader.ParentNode.ExecPin != null ? [reader.ParentNode] : ExecUsers(reader.ParentNode)).Any(n => AssignedJustBefore(n, assigns) != null);

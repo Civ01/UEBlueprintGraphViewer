@@ -36,8 +36,18 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
 
             // get spawn function parameters
             EX_FinalFunction spawnCall = GetSpawnCall(spawnInstr);
-            var func = Context.Global.Game.Jmap.GetFunctionData(spawnCall.StackNode.ResolvedObject.Outer.GetPathName(), spawnCall.StackNode.Name);
-            List<GraphPin> parms = Context.Decompiler.ParseArgs(spawnCall.Parameters, func.Params);
+            List<GraphPin> parms;
+            if (Context.Jmap.HasFunctions)
+            {
+                var func = Context.Jmap.GetFunctionData(spawnCall.StackNode.ResolvedObject.Outer.GetPathName(), spawnCall.StackNode.Name);
+                parms = Context.Decompiler.ParseArgs(spawnCall.Parameters, func.Params);
+            }
+            else
+            {
+                (string name, string library) = spawnCall.GetNameAndOuter();
+                parms = Context.Decompiler.InferArgs(spawnCall.Parameters, null, KnownFunctions.ParametersOf(library, name));
+                parms.Add(new GraphPin("ReturnValue", false, VarInstrToProperty(spawnInstr.Variable, Context.Global).PinType));
+            }
 
             _returnPin = parms.Last();
             _spawnReturn = VarInstrToName(spawnInstr.Variable);

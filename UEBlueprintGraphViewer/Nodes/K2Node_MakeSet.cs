@@ -18,7 +18,7 @@ namespace UEBlueprintGraphViewer.Nodes
                 AddInputPin(ArrayContent[i]);
             }
 
-            GraphPinType PinType = MakePinType(Type.PinCategory);
+            GraphPinType PinType = ElementType(Type);
             PinType.ContainerType = EPinContainerType.Set;
 
             GraphPin OutPin = new GraphPin("Set", EEdGraphPinDirection.EGPD_Output, PinType);

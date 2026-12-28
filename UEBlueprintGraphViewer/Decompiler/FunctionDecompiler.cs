@@ -1,8 +1,11 @@
 ﻿using CUE4Parse.UE4.Kismet;
+using CUE4Parse.Utils;
 using CUE4Parse.UE4.Objects.UObject;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using CUE4Parse.UE4.Assets.Exports;
 using UEBlueprintGraphViewer.Assets;
@@ -19,7 +22,7 @@ using static UEBlueprintGraphViewer.Engine.Utils;
 
 namespace UEBlueprintGraphViewer.Decompiler
 {
-    public class FunctionDecompiler
+    public partial class FunctionDecompiler
     {
         readonly public GlobalDecompilerContext GlobalContext;
 
@@ -615,7 +618,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                     case BlockType.LatentAction:
                         var node = Graph.Nodes.Last();
                         GraphPin? latentPin = node.Input.Find(o =>
-                            o.Property is { PinType: { PinCategory: PinType.Struct, PinSubCategoryObject: "LatentActionInfo" } });
+                            o.PinType is { PinCategory: PinType.Struct, PinSubCategoryObject: "/Script/Engine.LatentActionInfo" });
                         latentPin?.HidePin();
 
                         if (context.Block.Jumps.Count == 1)
@@ -680,6 +683,7 @@ namespace UEBlueprintGraphViewer.Decompiler
 
                     if (i < parameters.Length && parameters[i] is EX_LocalVariable)
                     {
+                        TakeRealType(pin, VarInstrToProperty(parameters[i], GlobalContext));
                         LocalVars.Create(VarInstrToName(parameters[i]), pin);
                     }
                 }
@@ -812,25 +816,15 @@ namespace UEBlueprintGraphViewer.Decompiler
                         var funcOuter = finalFunc.StackNode.ResolvedObject?.Outer;
                         var func = TryFindFunction(() => FindFunctionInAsset(funcOuter?.Load(), funcOuter?.GetPathName() ?? "", finalFunc.StackNode.Name));
                         if (func == null)
-                            return UnresolvedCall(finalFunc.StackNode.Name, funcOuter?.GetPathName() ?? "?", finalFunc.Parameters, instr, finalFunc is EX_CallMath);
+                            return UnresolvedCall(finalFunc.StackNode.Name, funcOuter?.GetPathName() ?? "?", finalFunc.Parameters, finalFunc, instr, finalFunc is EX_CallMath);
 
                         List<GraphPin> parms = ParseArgs(finalFunc.Parameters, func.Params,
                             func.Outer.Name is not ("/Script/Engine.KismetArrayLibrary" or "/Script/Engine.BlueprintMapLibrary" or "/Script/Engine.BlueprintSetLibrary"));
 
-                        if (finalFunc is EX_CallMath &&
-                            finalFunc.Parameters.Length == 2 &&
-                            func.Outer.Name
-                                is "/Script/Engine.KismetMathLibrary"
-                                or "/Script/Engine.KismetInputLibrary"
-                                or "/Script/Engine.KismetSystemLibrary"
-                                or "/Script/Engine.InputDeviceLibrary" &&
-                            PromotableOperators.Any(o => func.Name.Starts($"{o.Key}_")))
-                            return new K2Node_PromotableOperator(func.Name, parms, instr) { OuterName = func.Outer.Name, FunctionFlags = func.Flags, DeclaringClass = func.Outer.Name };
-
-                        if (func.Outer.Name == "/Script/Engine.KismetArrayLibrary" && func.Name.Starts("Array_"))
-                            return new K2Node_CallArrayFunction(func, parms, instr, func.IsPure) { FunctionFlags = func.Flags, DeclaringClass = func.Outer.Name };
-                        
-                        return new K2Node_CallFunction(func.Name, func.Outer.Name, parms, instr, func.IsPure) { FunctionFlags = func.Flags, DeclaringClass = func.Outer.Name };
+                        var call = MakeCall(func.Name, func.Outer.Name, finalFunc, parms, instr, func.IsPure);
+                        call.FunctionFlags = func.Flags;
+                        call.DeclaringClass = func.Outer.Name;
+                        return call;
                     }
                 case EX_VirtualFunction virtualFunc:
                     {
@@ -845,7 +839,7 @@ namespace UEBlueprintGraphViewer.Decompiler
 
                         FunctionData? func = TryFindFunction(() => FindFunctionInAsset(targetConst, targetConstPathName, funcName));
                         if (func == null)
-                            return UnresolvedCall(funcName, PreferFullPath(targetConstPathName, targetConst), virtualFunc.Parameters, instr, false);
+                            return UnresolvedCall(funcName, PreferFullPath(targetConstPathName, targetConst), virtualFunc.Parameters, virtualFunc, instr, false);
 
                         List<GraphPin> parms = ParseArgs(virtualFunc.Parameters, func.Params,
                             func.Outer.Name is not ("/Script/Engine.KismetArrayLibrary" or "/Script/Engine.BlueprintMapLibrary" or "/Script/Engine.BlueprintSetLibrary"));
@@ -1002,6 +996,25 @@ namespace UEBlueprintGraphViewer.Decompiler
             return objectPath ?? path ?? "?";
         }
 
+        private static bool IsPromotableOperator(string funcName, string outerPath, KismetExpression call) =>
+            call is EX_CallMath { Parameters.Length: 2 } &&
+            outerPath is "/Script/Engine.KismetMathLibrary" or "/Script/Engine.KismetInputLibrary" or "/Script/Engine.KismetSystemLibrary" or "/Script/Engine.InputDeviceLibrary" &&
+            PromotableOperators.Any(o => funcName.Starts($"{o.Key}_"));
+
+        internal const string ImplicitCast = "_ImplicitCast";
+
+        /// <summary>What the compiler adds if there are several of a name.</summary>
+        [System.Text.RegularExpressions.GeneratedRegex(@"_\d+$")]
+        private static partial System.Text.RegularExpressions.Regex VariableNumber();
+
+        /// <summary>The node for a call: an operator, one of the array library's, or an ordinary one.</summary>
+        private static BPNode MakeCall(string funcName, string outerPath, KismetExpression call, List<GraphPin> parms, KismetExpression instr, bool pure)
+        {
+            if (IsPromotableOperator(funcName, outerPath, call)) return new K2Node_PromotableOperator(funcName, parms, instr) { OuterName = outerPath };
+            if (outerPath == "/Script/Engine.KismetArrayLibrary" && funcName.Starts("Array_")) return new K2Node_CallArrayFunction(funcName, outerPath, parms, instr, pure);
+            return new K2Node_CallFunction(funcName, outerPath, parms, instr, pure);
+        }
+
         private static FunctionData? TryFindFunction(Func<FunctionData?> find)
         {
             try { return find(); }
@@ -1013,28 +1026,114 @@ namespace UEBlueprintGraphViewer.Decompiler
         /// are the compiler's <c>CallFunc_{Function}_{Param}</c> temporaries, which give their names and types; inputs keep
         /// their order but not their names; a trailing self is a function library's hidden world context.
         /// </summary>
-        private BPNode UnresolvedCall(string funcName, string outerPath, KismetExpression[] parameters, KismetExpression instr, bool pure)
+        private BPNode UnresolvedCall(string funcName, string outerPath, KismetExpression[] parameters, KismetExpression expr, KismetExpression instr, bool pure)
         {
-            // Once per function, not per call.
-            if (_unresolvedFunctions.Add((outerPath, funcName)))
+            // Once per function, not per call. Without a .jmap it goes for all C++ functions.
+            var isExpected = !GlobalContext.Game.Jmap.HasFunctions;
+            if (!isExpected && _unresolvedFunctions.Add((outerPath, funcName)))
                 _result.AddProblem($"Function {funcName} not found in {(outerPath is null or "" or UnknownClass ? "a class that isn't loaded" : outerPath)}: its pins are inferred from the call (input names unknown)", null, false);
 
-            var call = new K2Node_CallFunction(funcName, outerPath, InferArgs(parameters, $"CallFunc_{funcName}_"), instr, pure);
+            var names = IsPromotableOperator(funcName, outerPath, expr) ? ["A", "B"] : KnownFunctions.ParametersOf((outerPath ?? "").SubstringAfterLast('.'), funcName);
+            var args = InferArgs(parameters, $"CallFunc_{funcName}_", names, expr is EX_CallMath);
+            var assumed = false;
+            if (!GlobalContext.Game.Jmap.HasFunctions) pure = IsPure(funcName, outerPath ?? "", expr, args, out assumed);
+            var call = MakeCall(funcName, outerPath ?? "", expr, args, instr, pure);
+            call.IsPurityAssumed = assumed;
+            if (expr is EX_FinalFunction && outerPath?.StartsWith('/') == true) call.DeclaringClass = outerPath; // named in the call itself
             _unresolvedCalls.Add(call);
             return call;
         }
 
+        /// <summary>
+        /// Whether a call is pure, without the function's flags. Some things only fit one of the two: the compiler leaves out a pure node whose outputs
+        /// nobody reads, and repeats one for each node that uses it. Otherwise the engine's most used functions are known, and for the rest the name decides.
+        /// </summary>
+        private bool IsPure(string funcName, string outerPath, KismetExpression call, List<GraphPin> args, out bool isAssumed)
+        {
+            isAssumed = false;
+            if (_outputs == null)
+            {
+                _outputs = [];
+                foreach (var statement in GlobalContext.CurrentFunction.ScriptBytecode ?? []) CollectOutputs(statement, null);
+                foreach (var name in _outputs.Values.SelectMany(o => o)) _outputWrites[name] = _outputWrites.GetValueOrDefault(name) + 1;
+                CountMentions(GlobalContext.CurrentFunction.ScriptBytecode);
+            }
+            // Not a statement of its own but another call's argument.
+            if (!_outputs.TryGetValue(call, out var outputs)) return true;
+            if (outputs.All(o => _mentions.GetValueOrDefault(o) <= _outputWrites[o])) return false;
+            if (_outputWrites[outputs[0]] > 1) return true;
+
+            var pure = KnownFunctions.IsPure(outerPath.SubstringAfterLast('.'), funcName, call is EX_CallMath, out var isCertain);
+            isAssumed = !isCertain;
+            return pure;
+        }
+
+        // Calls that are statements → the variables their outputs are written to; how often each is written, and mentioned at all.
+        private Dictionary<KismetExpression, List<string>>? _outputs;
+        private readonly Dictionary<string, int> _outputWrites = [], _mentions = [];
+
+        private void CollectOutputs(KismetExpression statement, KismetExpression? result)
+        {
+            switch (statement)
+            {
+                case EX_LetBase let: CollectOutputs(let.Assignment, let.Variable); break;
+                case EX_Let let: CollectOutputs(let.Assignment, let.Variable); break;
+                case EX_Context context: CollectOutputs(context.ContextExpression, result); break;
+                case EX_FinalFunction call: Add(call, call.StackNode.Name, call.Parameters); break;
+                case EX_VirtualFunction call: Add(call, call.VirtualFunctionName.Text, call.Parameters); break;
+            }
+
+            void Add(KismetExpression call, string function, KismetExpression[] parameters)
+            {
+                var prefix = $"CallFunc_{function}_";
+                var outputs = parameters.OfType<EX_VariableBase>().Select(VarInstrToName).Where(o =>
+                    o.StartsWith(prefix, StringComparison.Ordinal) && !o.Contains(ImplicitCast) && !o.AsSpan(prefix.Length).StartsWith("ReturnValue")).ToList();
+                if (result is EX_VariableBase variable) outputs.Insert(0, VarInstrToName(variable));
+                _outputs![call] = outputs;
+            }
+        }
+
+        private static readonly ConcurrentDictionary<Type, FieldInfo[]> ExpressionFields = [];
+
+        private void CountMentions(object? value)
+        {
+            switch (value)
+            {
+                case EX_VariableBase variable:
+                    var name = VarInstrToName(variable);
+                    _mentions[name] = _mentions.GetValueOrDefault(name) + 1;
+                    break;
+                case KismetExpression or FKismetSwitchCase or FScriptText:
+                    foreach (var field in ExpressionFields.GetOrAdd(value.GetType(), t => [.. t.GetFields().Where(f => !f.FieldType.IsPrimitive && f.FieldType != typeof(string))]))
+                        CountMentions(field.GetValue(value));
+                    break;
+                case Array items:
+                    foreach (var item in items) CountMentions(item);
+                    break;
+            }
+        }
+
         /// <param name="outputPrefix">What the compiler names the temporaries for outputs after; null if there are none.</param>
-        private List<GraphPin> InferArgs(KismetExpression[] parameters, string? outputPrefix)
+        /// <param name="names">The parameters' names, if they're known.</param>
+        /// <param name="isStatic">A static function's first parameter is its world context if it's set to self.</param>
+        internal List<GraphPin> InferArgs(KismetExpression[] parameters, string? outputPrefix, string[]? names = null, bool isStatic = false)
         {
             List<GraphPin> parms = [];
             for (int i = 0; i < parameters.Length; i++)
             {
                 var arg = parameters[i];
-                if (outputPrefix != null && arg is EX_LocalVariable or EX_LocalOutVariable && VarInstrToName(arg) is { } varName && varName.StartsWith(outputPrefix, StringComparison.Ordinal))
+                var name = names != null && i < names.Length ? names[i] : null;
+                var varName = arg is EX_LocalVariable or EX_LocalOutVariable ? VarInstrToName(arg) : "";
+                // A return value is never written by a parameter: that's the result of an earlier call of the same function.
+                var isOwn = outputPrefix != null && varName.StartsWith(outputPrefix, StringComparison.Ordinal) && !varName.AsSpan(outputPrefix.Length).StartsWith("ReturnValue");
+                if (isOwn && varName.IndexOf(ImplicitCast, StringComparison.Ordinal) is > 0 and var cast)
+                {
+                    name ??= varName[outputPrefix!.Length..cast]; // an input that had to be converted
+                }
+                else if (isOwn)
                 {
                     var local = VarInstrToProperty(arg, GlobalContext);
-                    var outName = varName[outputPrefix.Length..];
+                    var outName = name ?? VariableNumber().Replace(varName[outputPrefix!.Length..], "");
                     var flags = EPropertyFlags.Parm | EPropertyFlags.OutParm | (outName == "ReturnValue" ? EPropertyFlags.ReturnParm : 0);
                     var outPin = new GraphPin(outName, EEdGraphPinDirection.EGPD_Output, local.PinType) { Property = local.Renamed(outName, flags) };
                     LocalVars.Create(varName, outPin);
@@ -1042,8 +1141,8 @@ namespace UEBlueprintGraphViewer.Decompiler
                     continue;
                 }
 
-                var worldContext = i == parameters.Length - 1 && arg is EX_Self && i > 0;
-                var inPin = ArgToPin(arg, worldContext ? "__WorldContext" : $"Param{i}");
+                var worldContext = arg is EX_Self && (i == parameters.Length - 1 && i > 0 || i == 0 && isStatic);
+                var inPin = ArgToPin(arg, name ?? (worldContext ? i == 0 ? "WorldContextObject" : "__WorldContext" : $"Param {i + 1}"));
                 if (worldContext) inPin.HidePin();
                 parms.Add(inPin);
             }
@@ -1216,6 +1315,8 @@ namespace UEBlueprintGraphViewer.Decompiler
                 {
                     returnValuePin = new GraphPin("ReturnValue", EEdGraphPinDirection.EGPD_Output, prop.PinType)
                         { Property = prop.Renamed("ReturnValue", EPropertyFlags.Parm | EPropertyFlags.OutParm | EPropertyFlags.ReturnParm) };
+                    if (node is K2Node_PromotableOperator) returnValuePin.PinFriendlyName = "";
+                    else if (node.ShowNameAsBody) returnValuePin.IsNameHidden = true;
                     node.AddOutputPin(returnValuePin);
                     LocalVars.Create(prop.Name, returnValuePin);
                     return node;
@@ -1227,8 +1328,21 @@ namespace UEBlueprintGraphViewer.Decompiler
             if (!prop.IsUnresolved && returnValuePin.PinType.PinCategory != PinType.Int && prop.PinType.PinCategory != PinType.Int && returnValuePin.PinType.PinCategory != prop.PinType.PinCategory)
                 throw new DecompilerException($"LetFunctionValue: node {node.Name} return type is {returnValuePin.PinType.PinCategory} but expected is {prop.PinType.PinCategory} ({ex.StatementIndex})");
 
+            TakeRealType(returnValuePin, prop);
             LocalVars.Create(prop.Name, returnValuePin);
             return node;
+        }
+
+        /// <summary>
+        /// The variable the compiler made for an output has the pin's real type, where the function only declares a general one: the
+        /// class picked for Get Component by Class, a data table's row, the element of an array.
+        /// </summary>
+        private static void TakeRealType(GraphPin output, PropertyData variable)
+        {
+            if (variable.IsUnresolved || !variable.Name.Starts("CallFunc_") || variable.PinType.PinCategory == PinType.Unknown) return;
+            var type = variable.PinType;
+            type.IsReference = output.PinType.IsReference;
+            output.PinType = type;
         }
     }
 }

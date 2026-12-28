@@ -42,6 +42,9 @@ namespace UEBlueprintGraphViewer.Nodes
 
         public bool Pure;
 
+        /// <summary>Without a .jmap: <see cref="Pure"/> comes from the function's name, not from its flags.</summary>
+        public bool IsPurityAssumed;
+
         /// <summary>Flags of the function this node calls, or of the graph's own function for an entry/event node; null when unknown.</summary>
         public CUE4Parse.UE4.Objects.UObject.EFunctionFlags? FunctionFlags;
 

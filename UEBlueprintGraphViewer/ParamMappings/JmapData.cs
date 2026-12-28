@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CUE4Parse.MappingsProvider;
 using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Objects.UObject;
 using CUE4Parse.Utils;
@@ -19,9 +20,50 @@ public class JmapData
     private readonly Dictionary<string, FunctionData> _functionsLookup = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<EnumData> _enums = [];
 
+    /// <summary>False without a .jmap: then functions and property flags aren't known.</summary>
+    public bool HasFunctions { get; } = true;
+
     public JmapData(string path)
     {
         Read(path);
+    }
+
+    /// <summary>
+    /// Stands in for a .jmap with what other mappings (.usmap) have: the members of C++ classes and structs with their types, and the entries of
+    /// enums. No functions, no flags, and no classes of object members.
+    /// </summary>
+    /// <param name="pathOf">Full path of a C++ class, struct or enum (mappings only have the name), or null.</param>
+    public JmapData(TypeMappings? mappings, Func<string, string?> pathOf)
+    {
+        HasFunctions = false;
+        if (mappings == null) return;
+
+        string Path(string name) => pathOf(name) ?? name;
+        foreach (var type in mappings.Types.Values)
+        {
+            var data = new ObjectData { Name = Path(type.Name) };
+            foreach (var (_, member) in type.Properties.OrderBy(o => o.Key)) // each element of a fixed array is listed
+                data.AddProperty(ToProperty(member, data.Name));
+            _objectsLookup[type.Name] = data;
+        }
+        foreach (var type in mappings.Types.Values)
+            if (type.SuperType != null && _objectsLookup.TryGetValue(type.SuperType, out var super) && super != _objectsLookup[type.Name])
+                _objectsLookup[type.Name].SuperStruct = super;
+        foreach (var (name, entries) in mappings.Enums)
+        {
+            var data = new EnumData(Path(name));
+            foreach (var (value, entry) in entries) data.Elements.TryAdd(entry, value);
+            _enums.Add(data);
+        }
+
+        PropertyData ToProperty(PropertyInfo member, string owner)
+        {
+            var (type, element) = (member.MappingType, member.MappingType.InnerType);
+            var isEnum = type.Type is "EnumProperty" or "ByteProperty";
+            var inner = isEnum ? null : element;
+            var name = (inner ?? type) is var t ? t.StructType ?? t.EnumName : null;
+            return new PropertyData(member.Name, owner, type.Type, 0, name == null ? "" : Path(name), inner?.Type ?? "None", inner?.Type ?? "None", type.ValueType?.Type ?? "None", "", "");
+        }
     }
     
     public void Read(string path)
@@ -85,19 +127,24 @@ public class JmapData
 
     private PropertyData? GetProperty(JmapProperty prop, string owner)
     {
+        // The type is that of the elements; an enum's container is only the number it's stored as.
+        var element = prop.Inner ?? prop.KeyProp;
         return new PropertyData(
             prop.Name,
             owner,
             prop.Type,
             GetPropertyFlags(prop.Flags),
-            prop.MetaClass ?? prop.PropertyClass, // class pins: the base class, not "Class"
-            prop.Container?.Type ?? prop.Inner?.Type ?? "None",
+            TypeObject(element ?? prop),
+            prop.Container?.Type ?? element?.Type ?? "None",
             prop.KeyProp?.Type ?? "None",
             prop.ValueProp?.Type ?? "None",
             prop.SignatureFunction?.SubstringAfterLast('.') ?? "",
             prop.SignatureFunction?.SubstringBeforeLast('.') ?? "");
     }
     
+    /// <summary>The class, struct or enum of a property. Class pins: the base class, not "Class".</summary>
+    private static string? TypeObject(JmapProperty prop) => prop.MetaClass ?? prop.PropertyClass ?? prop.InterfaceClass ?? prop.Struct ?? prop.Enum;
+
     private static EFunctionFlags GetFunctionFlags(string flags)
     {
         EFunctionFlags result = 0;
@@ -155,14 +202,15 @@ public class JmapData
     
     public ObjectData? GetObjectData(string objName)
     {
-        if (_objectsLookup.TryGetValue(objName, out var obj))
+        if (_objectsLookup.TryGetValue(HasFunctions ? objName : objName.SubstringAfterLast('.'), out var obj))
             return obj;
         return null;
     }
     
     public EnumData? TryFindEnum(string Name)
     {
-        return _enums.Find(o => o.Name.EqualsFName(Name));
+        if (string.IsNullOrEmpty(Name)) return null;
+        return HasFunctions ? _enums.Find(o => o.Name.EqualsFName(Name)) : _enums.Find(o => o.Name.SubstringAfterLast('.').EqualsFName(Name.SubstringAfterLast('.')));
     }
     
     public bool TryFindProperty(string name, FPackageIndex objIndex, out PropertyData? prop)
@@ -299,6 +347,12 @@ public class JmapData
         
         [JsonPropertyName("interface_class")]
         public string? InterfaceClass { get; set; }
+        
+        [JsonPropertyName("struct")]
+        public string? Struct { get; set; }
+        
+        [JsonPropertyName("enum")]
+        public string? Enum { get; set; }
         
         [JsonPropertyName("flags")]
         public string Flags { get; set; }
