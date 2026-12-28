@@ -42,7 +42,7 @@ namespace UEBlueprintGraphViewer.Engine
             if (isNative && game.Jmap.TryFindProperties(ex.Struct, out List<PropertyData>? props))
                 properties = [.. props!.Where(o => !o.Flags.HasFlag(EPropertyFlags.Transient)).Select(o => o.Name)];
             
-            if (properties == null && struc is UStruct str)
+            if (properties == null && !isNative && struc is UStruct str)
                 properties = [.. PropertiesUtils.GetStructProperties(str).Where(o => !o.Flags.HasFlag(EPropertyFlags.Transient)).Select(o => o.Name)];
             
             // Without a .jmap: only the values, as nothing says which members are transient (not in constants).
