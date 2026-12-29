@@ -205,6 +205,7 @@ namespace UEBlueprintGraphViewer.Engine
 
         public const string WidgetSpawnFunctionName = "Create";
         public const string WidgetSpawnFunctionOuter = "WidgetBlueprintLibrary";
+        public const string DragDropSpawnFunctionName = "CreateDragDropOperation"; // same library
     }
     
     public enum SwitchNodeType
@@ -233,6 +234,7 @@ namespace UEBlueprintGraphViewer.Engine
         Actor,
         Obj,
         Widget,
+        DragDrop,
     }
 
     public struct InputEventData

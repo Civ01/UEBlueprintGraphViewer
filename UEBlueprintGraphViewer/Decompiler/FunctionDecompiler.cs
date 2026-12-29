@@ -344,27 +344,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                 }
                 else if (data.Type == InputEventType.EnhancedInputAction)
                 {
-                    if (jump.Destination.Instructions[0] is EX_LetBool let1 &&
-                        jump.Destination.Instructions[1] is EX_LetBool let2 &&
-                        jump.Destination.Instructions[2] is EX_Let let3 &&
-                        jump.Destination.Instructions[3] is EX_Let let4 &&
-                        jump.Destination.Instructions[4] is EX_Let let5 &&
-                        jump.Destination.Instructions[5] is EX_Let let6 &&
-                        jump.Destination.Instructions[6] is EX_LetObj let7)
-                    {
-                        BindTempInputVars(VarInstrToName(let2.Variable), tempVars, inputPins, 0);
-                        BindTempInputVars(VarInstrToName(let3.Variable), tempVars, inputPins, 1);
-                        BindTempInputVars(VarInstrToName(let5.Variable), tempVars, inputPins, 2);
-                        BindTempInputVars(VarInstrToName(let7.Variable), tempVars, inputPins, 3);
-                        GlobalContext.MarkAsParsed(let1.StatementIndex);
-                        GlobalContext.MarkAsParsed(let2.StatementIndex);
-                        GlobalContext.MarkAsParsed(let3.StatementIndex);
-                        GlobalContext.MarkAsParsed(let4.StatementIndex);
-                        GlobalContext.MarkAsParsed(let5.StatementIndex);
-                        GlobalContext.MarkAsParsed(let6.StatementIndex);
-                        GlobalContext.MarkAsParsed(let7.StatementIndex);
-                        startOffset = 7;
-                    }
+                    startOffset = BindInputActionValues(jump.Destination.Instructions, tempVars, inputPins);
                 }
 
                 foreach (var tempVar in tempVars.GetLocalVars())
@@ -375,6 +355,50 @@ namespace UEBlueprintGraphViewer.Decompiler
             }
             
             
+            // K2Node_EnhancedInputAction: each event first copies its values to temporaries all events of the action share, and the graph reads those.
+            // "Conv = Conv_InputActionValueToAxis2D(Event_ActionValue); Temp = Conv; Temp_1 = (double) Event_ElapsedTime; …". Returns how many instructions that takes.
+            int BindInputActionValues(IReadOnlyList<KismetExpression> instructions, LocalVariablesStorage temps, GraphPin[] pins)
+            {
+                const string parameter = "K2Node_EnhancedInputActionEvent_";
+                var converted = "";
+                var bound = new HashSet<string>();
+                var count = 0;
+                foreach (var instruction in instructions)
+                {
+                    var (target, value) = instruction switch
+                    {
+                        EX_Let let => (let.Variable, let.Assignment),
+                        EX_LetBase let => (let.Variable, let.Assignment),
+                        _ => (null, null),
+                    };
+                    if (target is not EX_VariableBase) break;
+                    var name = VarInstrToName(target);
+                    if (value is EX_Cast cast) value = cast.Target;
+
+                    if (value is EX_CallMath { Parameters: [EX_VariableBase from] } call && call.GetNameAndOuter().Item1.StartsWith("Conv_InputActionValueTo") && VarInstrToName(from).StartsWith(parameter))
+                    {
+                        converted = name;
+                    }
+                    else if (value is EX_VariableBase source && VarInstrToName(source) is var sourceName && (sourceName == name && bound.Contains(name) || name.StartsWith("Temp_")))
+                    {
+                        if (sourceName != name) // else what's left of a conversion: "Temp = Temp"
+                        {
+                            var pin = sourceName == converted ? pins.FirstOrDefault() : sourceName.StartsWith(parameter) ? pins.FirstOrDefault(o => o.PinName == VariableNumber().Replace(sourceName[parameter.Length..], "")) : null;
+                            if (pin == null) break;
+                            var type = temps.GetLocalVars().FirstOrDefault(o => o.VarName == name)?.ParamPin.PinType;
+                            if (pin == pins[0] && type != null && sourceName == converted) pin.PinType = type.Value; // "Vector 2D" instead of the action's general value
+                            BindTempInputVars(name, temps, pins, Array.IndexOf(pins, pin));
+                            bound.Add(name);
+                        }
+                    }
+                    else break;
+
+                    GlobalContext.MarkAsParsed(instruction.StatementIndex);
+                    count++;
+                }
+                return count;
+            }
+
             void BindTempInputVars(string tempVarName, LocalVariablesStorage localVariablesStorage, GraphPin[] localVars,
                 int index)
             {
@@ -673,8 +697,8 @@ namespace UEBlueprintGraphViewer.Decompiler
                     pin = ArgToPin(parameters[i], property.Name);
                     if (hasRealTypes) GiveType(pin, property.PinType);
                     
-                    // hide self target pin
-                    if (i == 0 && parameters[i] is EX_Self)
+                    // Hide what the editor fills in by itself. Any other "self" is there to be seen, also as the first argument (Get Display Name of self).
+                    if (i == 0 && parameters[i] is EX_Self && FilledIn.Any(n => property.Name.Contains(n, StringComparison.OrdinalIgnoreCase)))
                     {
                         pin.HidePin();
                     }
@@ -1004,6 +1028,9 @@ namespace UEBlueprintGraphViewer.Decompiler
             call is EX_CallMath { Parameters.Length: 2 } &&
             outerPath is "/Script/Engine.KismetMathLibrary" or "/Script/Engine.KismetInputLibrary" or "/Script/Engine.KismetSystemLibrary" or "/Script/Engine.InputDeviceLibrary" &&
             PromotableOperators.Any(o => funcName.Starts($"{o.Key}_"));
+
+        /// <summary>Parameters the editor's nodes hide, by part of their names: the world context, and who owns a gameplay task.</summary>
+        private static readonly string[] FilledIn = ["WorldContext", "ContextObject", "OwningAbility", "TaskOwner"];
 
         internal const string ImplicitCast = "_ImplicitCast";
 

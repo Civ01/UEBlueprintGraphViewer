@@ -5,6 +5,7 @@ using UEBlueprintGraphViewer.Decompiler;
 using UEBlueprintGraphViewer.Engine;
 using UEBlueprintGraphViewer.Nodes;
 using static UEBlueprintGraphViewer.Engine.EngineBPData;
+using static UEBlueprintGraphViewer.Engine.EngineEnums;
 using static UEBlueprintGraphViewer.Engine.PropertiesUtils;
 using static UEBlueprintGraphViewer.Engine.Utils;
 
@@ -61,6 +62,7 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
                 SpawnNodeType.Actor => new K2Node_SpawnActorFromClass(parms, spawnInstr),
                 SpawnNodeType.Obj => new K2Node_GenericCreateObject(parms, spawnInstr),
                 SpawnNodeType.Widget => new K2Node_CreateWidget(parms, spawnInstr),
+                SpawnNodeType.DragDrop => new K2Node_CreateDragDropOperation(parms, spawnInstr),
                 _ => throw new DecompilerException($"Unknown spawn node type {Type}", Context),
             };
             Context.AddNode(_spawnNode);
@@ -89,9 +91,8 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
 
         private EX_FinalFunction GetSpawnCall(EX_LetObj spawnInstr)
         {
-            if (Type == SpawnNodeType.Widget)
-                return ((spawnInstr.Assignment as EX_Context)!.ContextExpression as EX_FinalFunction)!;
-            return (spawnInstr.Assignment as EX_CallMath)!;
+            // UE5 calls all of these directly, UE4 calls the widget library's through its default object.
+            return ((spawnInstr.Assignment is EX_Context context ? context.ContextExpression : spawnInstr.Assignment) as EX_FinalFunction)!;
         }
 
         private GraphPin ExposedOnSpawnSetterToPin(EX_FinalFunction setter)
@@ -99,7 +100,11 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             KismetExpression[] parms = setter.Parameters;
             string exposedVarName = (parms[1] as EX_NameConst)!.Value.ToString();
 
-            return Context.Decompiler.ArgToPin(parms[2], exposedVarName);
+            GraphPin pin = Context.Decompiler.ArgToPin(parms[2], exposedVarName);
+            // An asset given as a constant doesn't say whether the variable is an object or a class, the function does.
+            if (pin.PinType.PinCategory is PinType.Object or PinType.Class && setter.GetNameAndOuter().Item1 == "SetObjectPropertyByName")
+                pin.PinType.PinCategory = PinType.Object;
+            return pin;
         }
         
         public static bool CheckAndDecompile(KismetExpression expr, DecompilerContext context)
@@ -119,6 +124,7 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             if (expr.Assignment is EX_CallMath callMath)
             {
                 (string name, string outer) = callMath.GetNameAndOuter();
+                if (outer == WidgetSpawnFunctionOuter && name == DragDropSpawnFunctionName) return SpawnNodeType.DragDrop;
                 if (outer != ActorAndObjectSpawnFunctionOuter) return SpawnNodeType.None;
 
                 return name switch
@@ -132,7 +138,8 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             if (expr.Assignment is EX_Context context)
             {
                 bool isWidgetSpawn = IsFinalFunc(context.ContextExpression, WidgetSpawnFunctionName, WidgetSpawnFunctionOuter);
-                return isWidgetSpawn ? SpawnNodeType.Widget : SpawnNodeType.None;
+                if (isWidgetSpawn) return SpawnNodeType.Widget;
+                return IsFinalFunc(context.ContextExpression, DragDropSpawnFunctionName, WidgetSpawnFunctionOuter) ? SpawnNodeType.DragDrop : SpawnNodeType.None;
             }
 
             return SpawnNodeType.None;
@@ -168,7 +175,8 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
                 finalCall.Parameters[0] is EX_VariableBase)
             {
                 (string funcName, string outerName) = finalCall.GetNameAndOuter();
-                if ((outerName == "KismetArrayLibrary" && funcName == "SetArrayPropertyByName") ||
+                if ((outerName == "KismetSystemLibrary" && funcName.Starts("Set") && funcName.Ends("PropertyByName")) || // structs
+                    (outerName == "KismetArrayLibrary" && funcName == "SetArrayPropertyByName") ||
                     (outerName == "BlueprintSetLibrary" && funcName == "SetSetPropertyByName") ||
                     (outerName == "BlueprintMapLibrary" && funcName == "SetMapPropertyByName"))
                 {

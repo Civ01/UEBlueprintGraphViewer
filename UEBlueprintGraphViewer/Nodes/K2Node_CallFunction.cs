@@ -46,6 +46,9 @@ namespace UEBlueprintGraphViewer.Nodes
                     EngineBPData.WidgetBlueprintLibrarySpecialNodes.TryGetValue(funcName, out var op):
                     MakeShowNameAsBody(parms, op);
                     break;
+                case "/Script/Engine.KismetNodeHelperLibrary" when funcName is "GetEnumeratorUserFriendlyName" or "GetEnumeratorName":
+                    Name = funcName == "GetEnumeratorName" ? "Enum to Name" : "Enum to String"; // the editor's nodes for them
+                    break;
                 case "/Script/Engine.BlueprintMapLibrary" when
                     EngineBPData.BlueprintMapLibrarySpecialNodes.TryGetValue(funcName, out var op):
                     MakeShowNameAsBody(parms, op);

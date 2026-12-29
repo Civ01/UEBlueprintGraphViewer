@@ -24,7 +24,7 @@ internal sealed partial class NodeExpansions
     public static void Collapse(BPGraph graph, Action<string> onError)
     {
         var pass = new NodeExpansions(graph);
-        foreach (var step in new[] { pass.AsyncTasks, pass.LoadAssets, pass.SharedSelects, pass.IncrementInts, pass.CompareInts, pass.DoOnceResets, pass.FormatTexts, pass.DataTableRows })
+        foreach (var step in new[] { pass.AsyncTasks, pass.LoadAssets, pass.SharedSelects, pass.IncrementInts, pass.CompareInts, pass.DoOnceResets, pass.FormatTexts, pass.DataTableRows, pass.Messages })
         {
             try
             {
@@ -74,6 +74,8 @@ internal sealed partial class NodeExpansions
     private static bool IsCompilers(GraphPin reader, List<GraphPin> writers)
     {
         if (reader.ParentNode is K2Node_Select) return true;
+        // An empty struct given to a variable of the new object.
+        if (writers.Count == 0 && reader.ParentNode is (K2Node_SpawnActorFromClass or K2Node_GenericCreateObject or K2Node_CreateWidget or K2Node_CreateDragDropOperation)) return true;
         // A call without flags is one whose function isn't known, so neither is what it takes by reference.
         if (!reader.PinType.IsReference && reader.ParentNode is not K2Node_CallFunction { FunctionFlags: null }) return false;
         if (writers.Count == 0) return true;
@@ -500,6 +502,64 @@ internal sealed partial class NodeExpansions
             Replace([call, branch], node, call);
         }
     }
+
+    /// <summary>
+    /// UK2Node_Message: Cast to the interface → call; if the cast fails, each output is set to its default, and both ways go on at the same place.
+    /// </summary>
+    private void Messages()
+    {
+        foreach (var call in All<K2Node_CallFunction>())
+        {
+            if (call is K2Node_Message || call.ExecPin == null || call.ExecOutPin == null) continue;
+            if (call.Input.Find(p => p.PinName == "Target") is not { } target || Single(target) is not { } source) continue;
+            if (source.ParentNode is not K2Node_DynamicCast { ExecPin: not null, ExecFailedPin: not null } cast || source != cast.AsObjectPin) continue;
+            if (cast.AsObjectPin.PinType.PinCategory != PinType.Interface || cast.AsObjectPin.LinkedTo.Count != 1) continue;
+            if (Single(cast.ExecOutPin) != call.ExecPin || Single(call.ExecPin) != cast.ExecOutPin) continue;
+
+            // The outputs' defaults after a failed cast: all of them, and nothing else.
+            var outputs = call.Output.Where(p => p != call.ExecOutPin).ToList();
+            var resets = new List<BPNode>();
+            var failed = cast.ExecFailedPin;
+            while (outputs.Count > 0 && Single(failed) is { } next && Single(next) == failed && outputs.Find(o => Resets(next.ParentNode, call, o)) is { } output)
+            {
+                outputs.Remove(output);
+                resets.Add(next.ParentNode);
+                failed = next.ParentNode.ExecOutPin!;
+            }
+            if (outputs.Count > 0 || !failed.LinkedTo.ToHashSet().SetEquals(call.ExecOutPin.LinkedTo)) continue;
+
+            var parms = call.Input.Concat(call.Output).Where(p => p != call.ExecPin && p != call.ExecOutPin && p != target).ToList();
+            var any = In("Target", MakePinType(PinType.Object));
+            parms.Insert(0, any);
+            var message = new K2Node_Message(call.FunctionName, call.OuterName, parms, call.NodeInstr) { FunctionFlags = call.FunctionFlags, DeclaringClass = call.DeclaringClass };
+            MoveValue(cast.ObjectPin, any);
+            MoveLinks(cast.ExecPin, message.ExecPin!);
+            MoveLinks(call.ExecOutPin, message.ExecOutPin!);
+            var cleared = resets.SelectMany(n => n.Input).SelectMany(p => p.LinkedTo).Select(p => p.ParentNode).OfType<K2Node_VariableGet>().ToList();
+            Replace([cast, call, .. resets], message, cast);
+            foreach (var get in cleared) Prune(get);
+        }
+
+        // "Set CallFunc_Get_Priority_Priority_1", or Clear for containers.
+        static bool Resets(BPNode node, K2Node_CallFunction call, GraphPin output) => node switch
+        {
+            K2Node_VariableSet set => set.ValuePin.LinkedTo.Count == 0 && IsVariableOf(set.Property?.Name, call, output),
+            K2Node_CallFunction { FunctionName: "Array_Clear" or "Set_Clear" or "Map_Clear" } clear => clear.Input.Where(p => p != clear.ExecPin && p.PinName.StartsWith("Target") && p.LinkedTo.Count > 0).ToList() is [var container] &&
+                (Single(container) == output || Single(container)?.ParentNode is K2Node_VariableGet get && IsVariableOf(get.Property?.Name, call, output)),
+            _ => false,
+        };
+
+        static bool IsVariableOf(string? variable, K2Node_CallFunction call, GraphPin output) =>
+            variable != null && VariableNumber().Replace(variable, "") == VariableNumber().Replace(NotInNames().Replace($"CallFunc_{call.FunctionName}_{output.PinName}", "_"), "");
+    }
+
+    /// <summary>What the compiler adds if there are several of a name.</summary>
+    [GeneratedRegex(@"_\d+$")]
+    private static partial Regex VariableNumber();
+
+    // "Clear Speed (No Wind)" → "Clear_Speed__No_Wind_".
+    [GeneratedRegex("[^A-Za-z0-9_]")]
+    private static partial Regex NotInNames();
 
     // ---- helpers ----
 
