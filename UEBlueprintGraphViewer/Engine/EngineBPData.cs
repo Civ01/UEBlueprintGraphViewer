@@ -286,6 +286,7 @@ namespace UEBlueprintGraphViewer.Engine
         InputAction,
         InputAxisAction,
         EnhancedInputAction,
+        DebugKey,
     }
         
     public enum InputEventPinType

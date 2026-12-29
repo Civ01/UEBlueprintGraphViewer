@@ -33,6 +33,8 @@ namespace UEBlueprintGraphViewer.Assets
 
         public readonly List<ComponentDelegateData> ComponentDelegates = [];
         public readonly List<InputEventData> InputEvents = [];
+        /// <summary>Events bound in a way that isn't known here (touch, a plugin's own input, …). They're shown as ordinary events.</summary>
+        public readonly List<string> UnknownBindings = [];
         public readonly List<WidgetAnimationEventData> WidgetAnimationEvents = [];
         public readonly List<TimelineData> Timelines = [];
         
@@ -178,21 +180,24 @@ namespace UEBlueprintGraphViewer.Assets
                 List<WidgetAnimationEventData> result = [];
                 if (GetPropValue<UScriptArray>(obj, "WidgetAnimationDelegateBindings") is { } array)
                 {
-                    result.AddRange(GetPropsValues<FScriptStruct>(array)
-                        .Select(o => o.StructType)
-                        .OfType<FStructFallback>()
-                        .Select(ev => new WidgetAnimationEventData()
+                    foreach (var ev in GetPropsValues<FScriptStruct>(array).Select(o => o.StructType).OfType<FStructFallback>())
+                    {
+                        string funcName = GetPropValueName(ev, "FunctionNameToBind");
+                        WidgetAnimationEventType? type = GetPropValueName(ev, "Action") switch
                         {
-                            FunctionName = GetPropValueName(ev, "FunctionNameToBind"),
+                            "EWidgetAnimationEvent::Started" or "Started" => WidgetAnimationEventType.Started,
+                            "EWidgetAnimationEvent::Finished" or "Finished" => WidgetAnimationEventType.Finished,
+                            _ => null,
+                        };
+                        if (!IsKnown(type != null, funcName, obj)) continue;
+                        result.Add(new WidgetAnimationEventData()
+                        {
+                            FunctionName = funcName,
                             AnimationName = GetPropValueName(ev, "AnimationToBind"),
-                            Type = GetPropValueName(ev, "Action") switch
-                            {
-                                "EWidgetAnimationEvent::Started" or "Started" => WidgetAnimationEventType.Started,
-                                "EWidgetAnimationEvent::Finished" or "Finished" => WidgetAnimationEventType.Finished,
-                                _ => throw new ArgumentOutOfRangeException(),
-                            },
+                            Type = type!.Value,
                             UserTag = GetPropValueName(ev, "UserTag")
-                        }));
+                        });
+                    }
                 }
                 return result;
             }
@@ -200,14 +205,15 @@ namespace UEBlueprintGraphViewer.Assets
             List<InputEventData> GetInputEvents(UObject? obj)
             {
                 List<InputEventData> result = [];
-                InputEventType eventType = obj?.Class?.Name.ToString() switch
+                InputEventType? eventType = obj?.Class?.Name.ToString() switch
                 {
                     "InputKeyDelegateBinding" => InputEventType.Key,
                     "InputAxisKeyDelegateBinding" => InputEventType.InputAxisKey,
                     "InputActionDelegateBinding" => InputEventType.InputAction,
                     "InputAxisDelegateBinding" => InputEventType.InputAxisAction,
                     "EnhancedInputActionDelegateBinding" => InputEventType.EnhancedInputAction,
-                    _ => throw new ArgumentOutOfRangeException(),
+                    "InputDebugKeyDelegateBinding" => InputEventType.DebugKey,
+                    _ => null,
                 };
                 
                 if (obj?.Properties.FirstOrDefault()?.Tag?.GenericValue is UScriptArray eventsArray)
@@ -226,14 +232,16 @@ namespace UEBlueprintGraphViewer.Assets
                             InputEventType.InputAction => $"InputAction {GetPropValueName(eventInfo, "InputActionName")}",
                             InputEventType.InputAxisAction => $"InputAxis {GetPropValueName(eventInfo, "InputAxisName")}",
                             InputEventType.EnhancedInputAction => $"EnhancedInputAction {GetPropValue<FPackageIndex>(eventInfo, "InputAction")?.Name ?? "None"}",
-                            _ => throw new ArgumentOutOfRangeException(),
+                            InputEventType.DebugKey => DebugKeyName(eventInfo),
+                            _ => funcName,
                         };
 
-                        InputEventPinType pinType;
+                        InputEventPinType? pinType = null;
                         
                         switch (eventType)
                         {
                             case InputEventType.Key:
+                            case InputEventType.DebugKey:
                             case InputEventType.InputAction:
                             {
                                 string type = GetPropValueName(eventInfo, "InputKeyEvent");
@@ -241,7 +249,7 @@ namespace UEBlueprintGraphViewer.Assets
                                 {
                                     "EInputEvent::IE_Pressed" or "IE_Pressed" => InputEventPinType.Pressed,
                                     "EInputEvent::IE_Released" or "IE_Released" => InputEventPinType.Released,
-                                    _ => throw new ArgumentOutOfRangeException(),
+                                    _ => null,
                                 };
                                 break;
                             }
@@ -261,20 +269,36 @@ namespace UEBlueprintGraphViewer.Assets
                                     "ETriggerEvent::Ongoing" => InputEventPinType.Ongoing,
                                     "ETriggerEvent::Canceled" => InputEventPinType.Canceled,
                                     "ETriggerEvent::Completed" => InputEventPinType.Completed,
-                                    _ => throw new ArgumentOutOfRangeException(),
+                                    _ => null,
                                 };
                                 break;
                             }
-                            default:
-                                throw new ArgumentOutOfRangeException();
                         }
+                        if (!IsKnown(pinType != null, funcName, obj)) continue;
                         
                         result.Add(new() { Name = name, FunctionName = funcName,
-                            InputActionPath = inputActionPath, PinType = pinType, Type = eventType});
+                            InputActionPath = inputActionPath, PinType = pinType!.Value, Type = eventType!.Value});
                     }
                 }
 
                 return result;
+            }
+
+            // False: left alone, so an event stays an ordinary one. Some bindings aren't events at all (a value read from an Enhanced Input action).
+            bool IsKnown(bool known, string funcName, UObject? binding)
+            {
+                var exists = _events.Any(o => o.Name == funcName);
+                if (!known && exists) UnknownBindings.Add($"{funcName} ({binding?.Class?.Name})");
+                return known && (exists || funcName == "None");
+            }
+
+            // "Debug Key Alt+Shift V"
+            string DebugKeyName(FStructFallback eventInfo)
+            {
+                var chord = GetPropValue<FScriptStruct>(eventInfo, "InputChord")?.StructType as FStructFallback;
+                var key = GetPropValue<FScriptStruct>(chord, "Key")?.StructType as FStructFallback;
+                var modifiers = new[] { "Ctrl", "Cmd", "Alt", "Shift" }.Where(o => GetPropValueName(chord, "b" + o).StartsWith("true", StringComparison.OrdinalIgnoreCase));
+                return string.Join(' ', new[] { "Debug Key", string.Join('+', modifiers), GetPropValueName(key, "KeyName") }.Where(o => o.Length > 0));
             }
 
             TimelineData GetTimelineData(UObject? obj)

@@ -148,6 +148,8 @@ namespace UEBlueprintGraphViewer.Decompiler
 
             CheckUnreachedPoints();
             ReportUnresolvedVariables();
+            if (GlobalContext.IsUbergraph && GlobalContext.CurrentAsset.UnknownBindings is { Count: > 0 } unknown)
+                _result.AddProblem("Events bound to a kind of input that isn't known, shown as ordinary events:\n" + string.Join("\n", unknown), null, false);
             
             if (GlobalContext.IsParsingMacros)
             {
@@ -309,6 +311,8 @@ namespace UEBlueprintGraphViewer.Decompiler
                             new K2Node_InputKey(func.Name, data.Name, localVars.GetLocalPins(), null),
                         InputEventType.InputAxisKey =>
                             new K2Node_InputKey(func.Name, data.Name, localVars.GetLocalPins(), null),
+                        InputEventType.DebugKey =>
+                            new K2Node_InputDebugKey(func.Name, data.Name, localVars.GetLocalPins(), null),
                         _ => throw new ArgumentOutOfRangeException()
                     };
                     if (entryNode is K2Node_EnhancedInputAction enhanced) enhanced.InputActionPath = data.InputActionPath;
@@ -335,7 +339,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                 
                 // remove temp variables at the start
                 // looks bad but i can't find a way other than hardcode it
-                if (data.Type is InputEventType.Key or InputEventType.InputAction)
+                if (data.Type is InputEventType.Key or InputEventType.InputAction or InputEventType.DebugKey)
                 {
                     if (jump.Destination.Instructions[0] is EX_Let let && ToName(let.Property).StartsWith("Temp_struct_Variable"))
                     {
