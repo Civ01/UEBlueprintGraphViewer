@@ -277,7 +277,7 @@ namespace UEBlueprintGraphViewer.Assets
                         if (!IsKnown(pinType != null, funcName, obj)) continue;
                         
                         result.Add(new() { Name = name, FunctionName = funcName,
-                            InputActionPath = inputActionPath, PinType = pinType!.Value, Type = eventType!.Value});
+                            InputActionPath = inputActionPath, PinType = pinType!.Value, Type = eventType!.Value, NodeProperties = NodeProperties(eventInfo, eventType.Value)});
                     }
                 }
 
@@ -292,13 +292,35 @@ namespace UEBlueprintGraphViewer.Assets
                 return known && (exists || funcName == "None");
             }
 
+            List<string> NodeProperties(FStructFallback eventInfo, InputEventType type)
+            {
+                var chord = GetPropValue<FScriptStruct>(eventInfo, "InputChord")?.StructType as FStructFallback;
+                List<string> properties = type switch
+                {
+                    InputEventType.Key or InputEventType.DebugKey => [$"InputKey={KeyName(chord, "Key")}"],
+                    InputEventType.InputAxisKey => [$"AxisKey={KeyName(eventInfo, "AxisKey")}"],
+                    _ => [], // the exporter knows the action's or axis' name
+                };
+                // The binding has the node's own flags. Not stored: the default.
+                if (IsSet(eventInfo, "bConsumeInput", false)) properties.Add("bConsumeInput=False");
+                if (IsSet(eventInfo, "bExecuteWhenPaused", true)) properties.Add("bExecuteWhenPaused=True");
+                if (IsSet(eventInfo, "bOverrideParentBinding", false)) properties.Add("bOverrideParentBinding=False");
+                foreach (var (stored, node) in new[] { ("bCtrl", "bControl"), ("bAlt", "bAlt"), ("bShift", "bShift"), ("bCmd", "bCommand") })
+                    if (IsSet(chord, stored, true)) properties.Add($"{node}=True");
+                return properties;
+            }
+
+            string KeyName(FStructFallback? owner, string property) =>
+                GetPropValueName(GetPropValue<FScriptStruct>(owner, property)?.StructType as FStructFallback, "KeyName");
+
+            bool IsSet(FStructFallback? owner, string property, bool value) => GetPropValueName(owner, property).StartsWith(value.ToString(), StringComparison.OrdinalIgnoreCase);
+
             // "Debug Key Alt+Shift V"
             string DebugKeyName(FStructFallback eventInfo)
             {
                 var chord = GetPropValue<FScriptStruct>(eventInfo, "InputChord")?.StructType as FStructFallback;
-                var key = GetPropValue<FScriptStruct>(chord, "Key")?.StructType as FStructFallback;
-                var modifiers = new[] { "Ctrl", "Cmd", "Alt", "Shift" }.Where(o => GetPropValueName(chord, "b" + o).StartsWith("true", StringComparison.OrdinalIgnoreCase));
-                return string.Join(' ', new[] { "Debug Key", string.Join('+', modifiers), GetPropValueName(key, "KeyName") }.Where(o => o.Length > 0));
+                var modifiers = new[] { "Ctrl", "Cmd", "Alt", "Shift" }.Where(o => IsSet(chord, "b" + o, true));
+                return string.Join(' ', new[] { "Debug Key", string.Join('+', modifiers), KeyName(chord, "Key") }.Where(o => o.Length > 0));
             }
 
             TimelineData GetTimelineData(UObject? obj)

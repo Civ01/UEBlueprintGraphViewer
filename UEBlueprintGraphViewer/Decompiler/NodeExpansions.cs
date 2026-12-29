@@ -24,7 +24,7 @@ internal sealed partial class NodeExpansions
     public static void Collapse(BPGraph graph, Action<string> onError)
     {
         var pass = new NodeExpansions(graph);
-        foreach (var step in new[] { pass.AsyncTasks, pass.LoadAssets, pass.SharedSelects, pass.IncrementInts, pass.CompareInts, pass.DoOnceResets, pass.FormatTexts, pass.DataTableRows, pass.Messages })
+        foreach (var step in new[] { pass.EnumLoops, pass.AsyncTasks, pass.LoadAssets, pass.SharedSelects, pass.IncrementInts, pass.CompareInts, pass.DoOnceResets, pass.DoNs, pass.FormatTexts, pass.DataTableRows, pass.Messages })
         {
             try
             {
@@ -64,6 +64,7 @@ internal sealed partial class NodeExpansions
                 changed = true;
             }
         }
+        pass.ArrayTargets(); // now, as a Select's temporaries can be in the loop
         graph.Nodes.RemoveAll(pass._removed.Contains);
     }
 
@@ -418,6 +419,112 @@ internal sealed partial class NodeExpansions
         static bool Sets(K2Node_AssignmentStatement assign, string variable, string value) =>
             assign.ValuePin.LinkedTo.Count == 0 && assign.ValuePin.Value.Equals(value, StringComparison.OrdinalIgnoreCase) &&
             Single(assign.VariablePin) is { ParentNode: K2Node_TemporaryVariable temp, LinkedTo.Count: 1 } && temp.VarName.StartsWith(variable, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Do N macro: Sequence → Do Once → Counter = 0 / Branch(Counter &lt; N) → Counter = Counter + 1 → Exit. The macro pattern for the Do Once in it, which
+    /// differs by engine version, was already found.
+    /// </summary>
+    private void DoNs()
+    {
+        foreach (var sequence in All<K2Node_ExecutionSequence>())
+        {
+            if (sequence.Output.Count != 2 || Single(sequence.Output[0]) is not { ParentNode: K2Node_MacroInstance { Name: "Do Once" } once } first || Single(first) != sequence.Output[0]) continue;
+            if (once.Input.Any(p => p != first && (p.LinkedTo.Count > 0 || p.PinName == "Start Closed" && p.Value != "false"))) continue;
+            if (Single(once.Output[0])?.ParentNode is not K2Node_AssignmentStatement { ValuePin: { LinkedTo.Count: 0, Value: "0" } } reset || reset.ExecOutPin!.LinkedTo.Count > 0) continue;
+            if (Single(reset.VariablePin) is not { ParentNode: K2Node_TemporaryVariable } counter) continue;
+            if (Single(sequence.Output[1])?.ParentNode is not K2Node_IfThenElse branch || Single(branch.ExecPin) != sequence.Output[1] ||
+                Condition(branch, "Less_IntInt", counter) is not { } less || branch.Output.Find(p => p.PinName == "else")!.LinkedTo.Count > 0) continue;
+            if (Single(branch.Output.Find(p => p.PinName == "then"))?.ParentNode is not K2Node_AssignmentStatement next || Step(next, counter) is not { } add) continue;
+            if (counter.LinkedTo.Count(IsWrite) != 2) continue;
+
+            var exec = MakePinType(PinType.exec);
+            var node = new K2Node_MacroInstance([In("Enter", exec), In("N", counter.PinType), In("Reset", exec)], [Out("Exit", exec), Out("Counter", counter.PinType)], "Do N", sequence.NodeInstr);
+            Unlink(once.Output[0]);
+            MoveLinks(sequence.ExecPin!, node.Input[0]);
+            MoveValue(less.Input.Find(p => p.PinName == "B")!, node.Input[1]);
+            MoveLinks(reset.ExecPin!, node.Input[2]);
+            MoveLinks(next.ExecOutPin!, node.Output[0]);
+            Replace([sequence, once, reset, branch, less, next, add], node, sequence);
+            MoveLinks(counter, node.Output[1]);
+            Remove(counter.ParentNode);
+        }
+    }
+
+    /// <summary>
+    /// A call whose Target is an array (UK2Node_CallFunction::CallForEachElementInArrayExpansion): i = 0 → Branch(i &lt; Length) → the call on Get(i) → i = i + 1 → Branch.
+    /// Whoever builds that loop by hand uses a macro or a variable; only the compiler does it with a temporary.
+    /// </summary>
+    private void ArrayTargets()
+    {
+        foreach (var branch in All<K2Node_IfThenElse>())
+        {
+            if (branch.ExecPin!.LinkedTo.Count != 2) continue;
+            var assigns = branch.ExecPin.LinkedTo.Select(p => p.ParentNode).OfType<K2Node_AssignmentStatement>().Where(a => a.ExecOutPin!.LinkedTo.Count == 1).ToList();
+            if (assigns.Find(a => a.ValuePin is { LinkedTo.Count: 0, Value: "0" }) is not { } start || Single(start.VariablePin) is not { ParentNode: K2Node_TemporaryVariable } index) continue;
+            if (assigns.Find(a => a != start) is not { } next || Step(next, index) is not { } add || Condition(branch, "Less_IntInt", index) is not { } less) continue;
+            if (index.LinkedTo.Count != 5 || Single(less.Input.Find(p => p.PinName == "B"))?.ParentNode is not K2Node_CallFunction { FunctionName: "Array_Length" } length) continue;
+            if (index.LinkedTo.Select(p => p.ParentNode).OfType<K2Node_CallFunction>().FirstOrDefault(n => n.FunctionName == "Array_Get") is not { } get) continue;
+
+            var array = get.Input.Find(p => p.PinName == "TargetArray");
+            if (array == null || length.Input.Find(p => p.PinName == "TargetArray") is not { } measured || !SameValue(array, measured)) continue;
+            if (Single(get.Output.Find(p => p.PinType.PinCategory != PinType.exec)) is not { PinName: "Target" } target) continue;
+            var call = target.ParentNode;
+            var body = branch.Output.Find(p => p.PinName == "then")!;
+            if (Single(body) != call.ExecPin || Single(call.ExecPin) != body || Single(call.ExecOutPin) != next.ExecPin || Single(next.ExecPin) != call.ExecOutPin) continue;
+
+            CopyValue(array, target);
+            Unlink(call.ExecPin!);
+            Unlink(call.ExecOutPin!);
+            MoveLinks(start.ExecPin!, call.ExecPin!);
+            MoveLinks(branch.Output.Find(p => p.PinName == "else")!, call.ExecOutPin!);
+            var sources = measured.LinkedTo.Select(p => p.ParentNode).ToList();
+            foreach (var node in new[] { start, next, branch, less, add, get, length, index.ParentNode }) Remove(node);
+            foreach (var source in sources) Prune(source);
+        }
+    }
+
+    /// <summary>The comparison of a counter that a Branch, and nothing else, goes by.</summary>
+    private static K2Node_PromotableOperator? Condition(K2Node_IfThenElse branch, string function, GraphPin counter) =>
+        Single(branch.Input.Find(p => p.PinName == "Condition")) is { ParentNode: K2Node_PromotableOperator op, LinkedTo.Count: 1 } && op.FunctionName == function &&
+        Single(op.Input.Find(p => p.PinName == "A")) == counter ? op : null;
+
+    /// <summary>"counter = counter + 1": the addition.</summary>
+    private static K2Node_PromotableOperator? Step(K2Node_AssignmentStatement assign, GraphPin counter) =>
+        Single(assign.VariablePin) == counter && Single(assign.ValuePin) is { ParentNode: K2Node_PromotableOperator { FunctionName: "Add_IntInt" } op, LinkedTo.Count: 1 } &&
+        Single(op.Input.Find(p => p.PinName == "A")) == counter && op.Input.Find(p => p.PinName == "B") is { LinkedTo.Count: 0, Value: "1" } ? op : null;
+
+    /// <summary>"ForEach EMyEnum" (found as a macro pattern), and "Byte to Enum": both name their enum on a pin the editor's node doesn't have.</summary>
+    private void EnumLoops()
+    {
+        foreach (var loop in All<K2Node_MacroInstance>().Where(n => n.Name == "Foreach Enum"))
+        {
+            if (loop.Input.Find(p => p.PinName == "Enum")?.ObjectPath is not { Length: > 0 } path) continue;
+            var value = Out("EnumValue", MakePinType(PinType.Byte));
+            value.PinFriendlyName = "Enum Value";
+            value.PinType.PinSubCategoryObject = path;
+            // Only enums with hidden entries compile differently with this on.
+            var skipHidden = In("SkipHidden", MakePinType(PinType.Bool));
+            skipHidden.Value = "false";
+            skipHidden.HidePin();
+            var body = Out("LoopBody", MakePinType(PinType.exec));
+            body.PinFriendlyName = "Loop Body";
+            var completed = Out("then", MakePinType(PinType.exec));
+            completed.PinFriendlyName = "Completed";
+            var node = new K2Node_ForEachElementInEnum(path, [skipHidden, body, value, completed], loop.NodeInstr);
+            MoveLinks(loop.Input[0], node.ExecPin!);
+            MoveLinks(loop.Output.Find(p => p.PinName == "execute")!, body);
+            MoveLinks(loop.Output.Find(p => p.PinName == "Enum value")!, value);
+            MoveLinks(loop.Output.Find(p => p.PinName == "Completed")!, completed);
+            Replace([loop], node, loop);
+        }
+
+        foreach (var cast in All<K2Node_CallFunction>().Where(n => n.FunctionName == "GetValidValue"))
+        {
+            cast.Name = "Byte to Enum"; // the editor's node; not earlier, as macro patterns go by the name
+            if (cast.Input.Find(p => p.PinName == "Enum")?.ObjectPath is { Length: > 0 } path && cast.Output.Find(p => p.PinType.PinCategory == PinType.Byte) is { } result)
+                result.PinType.PinSubCategoryObject = path;
+        }
     }
 
     private static readonly HashSet<string> ArgumentConversions =

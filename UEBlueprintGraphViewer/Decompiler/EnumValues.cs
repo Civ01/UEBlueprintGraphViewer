@@ -34,18 +34,52 @@ public class EnumValues(Asset? asset, GameSettings game)
     public void Apply(IEnumerable<BPNode> nodes)
     {
         foreach (var node in nodes)
+        {
+            if (node is K2Node_Select select) NameCases(select);
+            if (IsByteComparison(node)) TypeComparison(node);
+        }
+
+        foreach (var node in nodes)
         foreach (var pin in node.Input)
         {
             if (pin.LinkedTo.Count > 0 || !IsEnumLike(pin.PinType) || !long.TryParse(pin.Value, out var number)) continue;
             var path = EnumOf(pin.PinType) ?? EnumOf(pin.Property?.PinType) ?? EnumOf(Declared(node, pin));
-            // "Equal (Enum)" compiles to a comparison of bytes. The name is worth showing there, but such a pin only takes a number.
-            var compared = path == null && IsByteComparison(node) ? node.Input.Where(o => o != pin).SelectMany(o => o.LinkedTo).Select(o => EnumOf(o.PinType)).FirstOrDefault(o => o != null) : null;
-            if ((path ?? compared) is not { } known) continue;
+            if (path == null) continue;
 
-            if (path != null) pin.PinType.PinSubCategoryObject = path;
-            if (Find(known) is not { } data || data.EntryOf(number) is not { } entry) continue;
-            pin.StoredValue = path != null ? entry.SubstringAfterLast(':') : pin.Value;
+            pin.PinType.PinSubCategoryObject = path;
+            if (Find(path) is not { } data || data.EntryOf(number) is not { } entry) continue;
+            pin.StoredValue = entry.SubstringAfterLast(':');
             pin.Value = data.DisplayName(entry);
+        }
+
+        // What a Select gives is of the same enum in every case.
+        foreach (var select in nodes.OfType<K2Node_Select>())
+            if (select.Cases.Select(o => EnumOf(o.PinType)).FirstOrDefault(o => o != null) is { } path)
+                foreach (var pin in select.Cases.Append(select.GetFirstOutputParam()!).Where(o => IsEnumLike(o.PinType)))
+                    pin.PinType.PinSubCategoryObject = path;
+    }
+
+    /// <summary>"Equal (Enum)" compiles to a comparison of bytes: it is one if everything wired to it is of the same enum.</summary>
+    private static void TypeComparison(BPNode node)
+    {
+        var wired = node.Input.SelectMany(o => o.LinkedTo).Select(o => EnumOf(o.PinType)).Distinct().ToList();
+        if (wired is not [{ } path]) return;
+        foreach (var pin in node.Input.Where(o => IsEnumLike(o.PinType))) pin.PinType.PinSubCategoryObject = path;
+    }
+
+    /// <summary>A Select over an enum has a pin per entry, called like it.</summary>
+    private void NameCases(K2Node_Select select)
+    {
+        var index = select.IndexPin;
+        if ((EnumOf(index.PinType) ?? index.LinkedTo.Select(o => EnumOf(o.PinType)).FirstOrDefault()) is not { } path || Find(path) is not { } data) return;
+        var entries = select.Cases.Select(o => long.TryParse(o.PinName, out var number) ? data.EntryOf(number) : null).ToList();
+        if (entries.Contains(null) || entries.Distinct().Count() < entries.Count) return;
+
+        index.PinType.PinSubCategoryObject = path;
+        foreach (var (pin, entry) in select.Cases.Zip(entries))
+        {
+            pin.SetName(entry!);
+            pin.PinFriendlyName = data.DisplayName(entry!);
         }
     }
 

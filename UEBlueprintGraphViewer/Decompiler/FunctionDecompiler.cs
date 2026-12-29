@@ -237,6 +237,8 @@ namespace UEBlueprintGraphViewer.Decompiler
             flowContext.Flow.EntryPoints = entryPoints.Values.ToList();
             flowContext.Flow.DecompileFlow(GlobalContext.CurrentFunction.ScriptBytecode);
             
+            var inputEvents = PrepareInputEvents();
+
             // Decompiling every timeline before events so it will be possible to connect to it
             foreach (TimelineData timeline in GlobalContext.CurrentAsset.Timelines)
             {
@@ -292,78 +294,83 @@ namespace UEBlueprintGraphViewer.Decompiler
                 StartDecompilation(new(), entryNode.ExecOutPin!, flowContext, entryPoints[func]);
             }
             
-            Dictionary<string, BPNode> inputEventEntries = [];
-            foreach (var data in GlobalContext.CurrentAsset.InputEvents.Where(o => o.FunctionName != "None"))
+            foreach (var (localVars, node, exec, entryPoint) in inputEvents)
             {
-                UFunction func = GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == data.FunctionName)!;
-                LocalVariablesStorage localVars = GetEventParamPins(func);
-                BPNode entryNode;
-                if (inputEventEntries.TryGetValue(data.Name, out BPNode? node))
-                    entryNode = node;
-                else
-                {
-                    entryNode = inputEventEntries.GetValueOrDefault(data.Name) ?? data.Type switch
-                    {
-                        InputEventType.EnhancedInputAction =>
-                            new K2Node_EnhancedInputAction(func.Name, data.Name, localVars.GetLocalPins(), null),
-                        InputEventType.InputAction =>
-                            new K2Node_InputAction(func.Name, data.Name, localVars.GetLocalPins(), null),
-                        InputEventType.InputAxisAction =>
-                            new K2Node_InputAxisEvent(func.Name, data.Name, localVars.GetLocalPins(), null),
-                        InputEventType.Key =>
-                            new K2Node_InputKey(func.Name, data.Name, localVars.GetLocalPins(), null),
-                        InputEventType.InputAxisKey =>
-                            new K2Node_InputKey(func.Name, data.Name, localVars.GetLocalPins(), null),
-                        InputEventType.DebugKey =>
-                            new K2Node_InputDebugKey(func.Name, data.Name, localVars.GetLocalPins(), null),
-                        _ => throw new ArgumentOutOfRangeException()
-                    };
-                    if (entryNode is K2Node_EnhancedInputAction enhanced) enhanced.InputActionPath = data.InputActionPath;
-                    Graph.AddNode(entryNode);
-                    inputEventEntries.Add(data.Name, entryNode);
-                }
-                
-                int pinIndex = data.PinType switch
-                {
-                    InputEventPinType.Pressed => 0,
-                    InputEventPinType.Released => 1,
-                    InputEventPinType.Triggered => 0,
-                    InputEventPinType.Started => 1,
-                    InputEventPinType.Ongoing => 2,
-                    InputEventPinType.Canceled => 3,
-                    InputEventPinType.Completed => 4,
-                    InputEventPinType.AxisExec => 0,
-                    _ => throw new ArgumentOutOfRangeException()
-                };
-
-                var jump = flowContext.Flow.GetEntryPointJump(entryPoints[func]);
-                int startOffset = 0;
-                GraphPin[] inputPins = [.. entryNode.Output.Where(o => o.PinType.PinCategory != PinType.exec)];
-                
-                // remove temp variables at the start
-                // looks bad but i can't find a way other than hardcode it
-                if (data.Type is InputEventType.Key or InputEventType.InputAction or InputEventType.DebugKey)
-                {
-                    if (jump.Destination.Instructions[0] is EX_Let let && ToName(let.Property).StartsWith("Temp_struct_Variable"))
-                    {
-                        BindTempInputVars(ToName(let.Property), tempVars, inputPins, 0);
-                        GlobalContext.MarkAsParsed(let.StatementIndex);
-                        startOffset = 1;
-                    }
-                }
-                else if (data.Type == InputEventType.EnhancedInputAction)
-                {
-                    startOffset = BindInputActionValues(jump.Destination.Instructions, tempVars, inputPins);
-                }
-
+                if (!Graph.Nodes.Contains(node)) Graph.AddNode(node);
                 foreach (var tempVar in tempVars.GetLocalVars())
                     localVars.Create(tempVar.VarName, tempVar.ParamPin);
-
-                jump.StartIndex = startOffset;
-                StartDecompilation(localVars, entryNode.Output[pinIndex], flowContext, entryPoints[func]);
+                StartDecompilation(localVars, exec, flowContext, entryPoint);
             }
-            
-            
+
+            // The nodes of input events with the temporaries their values are read from. Several events can run into the same code, whichever comes first.
+            List<(LocalVariablesStorage Locals, BPNode Node, GraphPin Exec, uint EntryPoint)> PrepareInputEvents()
+            {
+                var prepared = new List<(LocalVariablesStorage, BPNode, GraphPin, uint)>();
+                Dictionary<string, BPNode> inputEventEntries = [];
+                foreach (var data in GlobalContext.CurrentAsset.InputEvents.Where(o => o.FunctionName != "None"))
+                {
+                    UFunction func = GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == data.FunctionName)!;
+                    LocalVariablesStorage localVars = GetEventParamPins(func);
+                    if (!inputEventEntries.TryGetValue(data.Name, out var entryNode))
+                    {
+                        K2Node_Event inputEvent = data.Type switch
+                        {
+                            InputEventType.EnhancedInputAction => new K2Node_EnhancedInputAction(func.Name, data.Name, localVars.GetLocalPins(), null) { InputActionPath = data.InputActionPath },
+                            InputEventType.InputAction => new K2Node_InputAction(func.Name, data.Name, localVars.GetLocalPins(), null),
+                            InputEventType.InputAxisAction => new K2Node_InputAxisEvent(func.Name, data.Name, localVars.GetLocalPins(), null),
+                            InputEventType.Key => new K2Node_InputKey(func.Name, data.Name, localVars.GetLocalPins(), null),
+                            InputEventType.InputAxisKey => new K2Node_InputAxisKey(func.Name, data.Name, localVars.GetLocalPins(), null),
+                            InputEventType.DebugKey => new K2Node_InputDebugKey(func.Name, data.Name, localVars.GetLocalPins(), null),
+                            _ => throw new ArgumentOutOfRangeException()
+                        };
+                        inputEvent.InputProperties = data.NodeProperties;
+                        inputEventEntries.Add(data.Name, entryNode = inputEvent);
+                    }
+
+                    int pinIndex = data.PinType switch
+                    {
+                        InputEventPinType.Pressed => 0,
+                        InputEventPinType.Released => 1,
+                        InputEventPinType.Triggered => 0,
+                        InputEventPinType.Started => 1,
+                        InputEventPinType.Ongoing => 2,
+                        InputEventPinType.Canceled => 3,
+                        InputEventPinType.Completed => 4,
+                        InputEventPinType.AxisExec => 0,
+                        _ => throw new ArgumentOutOfRangeException()
+                    };
+
+                    var jump = flowContext.Flow.GetEntryPointJump(entryPoints[func]);
+                    int startOffset = 0;
+                    GraphPin[] inputPins = [.. entryNode.Output.Where(o => o.PinType.PinCategory != PinType.exec)];
+
+                    // remove temp variables at the start
+                    // looks bad but i can't find a way other than hardcode it
+                    if (data.Type is InputEventType.Key or InputEventType.InputAction or InputEventType.DebugKey)
+                    {
+                        // "Temp = K2Node_InputKeyEvent_Key_1". Debug keys in UE5 have an ActionValue as well.
+                        while (startOffset < inputPins.Length && startOffset < jump.Destination.Instructions.Count &&
+                               jump.Destination.Instructions[startOffset] is EX_Let let && ToName(let.Property).StartsWith("Temp_struct_Variable"))
+                        {
+                            var value = let.Assignment is EX_VariableBase from ? VariableNumber().Replace(VarInstrToName(from), "") : "";
+                            int index = Array.FindIndex(inputPins, o => value.EndsWith($"Event_{o.PinName}"));
+                            if (index < 0 && startOffset > 0) break;
+                            BindTempInputVars(ToName(let.Property), tempVars, inputPins, Math.Max(index, 0));
+                            GlobalContext.MarkAsParsed(let.StatementIndex);
+                            startOffset++;
+                        }
+                    }
+                    else if (data.Type == InputEventType.EnhancedInputAction)
+                    {
+                        startOffset = BindInputActionValues(jump.Destination.Instructions, tempVars, inputPins);
+                    }
+
+                    jump.StartIndex = startOffset;
+                    prepared.Add((localVars, entryNode, entryNode.Output[pinIndex], entryPoints[func]));
+                }
+                return prepared;
+            }
+
             // K2Node_EnhancedInputAction: each event first copies its values to temporaries all events of the action share, and the graph reads those.
             // "Conv = Conv_InputActionValueToAxis2D(Event_ActionValue); Temp = Conv; Temp_1 = (double) Event_ElapsedTime; …". Returns how many instructions that takes.
             int BindInputActionValues(IReadOnlyList<KismetExpression> instructions, LocalVariablesStorage temps, GraphPin[] pins)

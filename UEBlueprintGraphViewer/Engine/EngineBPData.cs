@@ -243,6 +243,8 @@ namespace UEBlueprintGraphViewer.Engine
         public string FunctionName;
         /// <summary>Enhanced Input only: object path of the InputAction asset.</summary>
         public string? InputActionPath;
+        /// <summary>What the editor's node has: key, modifiers and flags that aren't the default, as "Name=Value".</summary>
+        public List<string> NodeProperties;
         public InputEventPinType PinType;
         public InputEventType Type;
     }
