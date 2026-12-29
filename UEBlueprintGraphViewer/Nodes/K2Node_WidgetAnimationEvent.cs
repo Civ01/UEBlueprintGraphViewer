@@ -12,6 +12,8 @@ namespace UEBlueprintGraphViewer.Nodes
     {
         public readonly string AnimationPropertyName;
         public readonly WidgetAnimationEventType Action;
+        /// <summary>Only plays with this tag fire the event; null for all.</summary>
+        public readonly string? UserTag;
 
         public K2Node_WidgetAnimationEvent(string funcName, WidgetAnimationEventType action, string animationName, string userTag, KismetExpression? instr) : base(funcName, [],
             instr)
@@ -19,6 +21,7 @@ namespace UEBlueprintGraphViewer.Nodes
             Name = $"Animation {(action == WidgetAnimationEventType.Started ? "Started" : "Finished")} {(userTag == None ? "" : $"Tag:{userTag} ")}({animationName})";
             Action = action;
             AnimationPropertyName = animationName;
+            UserTag = userTag == None ? null : userTag;
         }
     }
 }

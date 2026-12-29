@@ -15,7 +15,7 @@ namespace UEBlueprintGraphViewer.Nodes
         public K2Node_SwitchEnum(GraphPin Selection, List<KeyValuePair<string, BlockJump?>> Cases, EnumData? enumData, KismetExpression Instr) : base(Selection, Cases, Instr)
         {
             Name = $"Switch on {(enumData == null ? "Enum" : enumData.Name.SubstringAfterLast('.'))}";
-            foreach (var pin in Output) pin.PinFriendlyName = pin.PinName.SubstringAfterLast(':'); // "EShape::Box"
+            foreach (var pin in Output) pin.PinFriendlyName = enumData?.DisplayName(pin.PinName) ?? pin.PinName.SubstringAfterLast(':'); // "EShape::Box"
         }
     }
 }

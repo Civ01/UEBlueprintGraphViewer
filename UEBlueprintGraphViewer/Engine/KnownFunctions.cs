@@ -34,6 +34,10 @@ public static partial class KnownFunctions
         ["KismetSystemLibrary.LoadAssetClass"] = ["WorldContextObject", "AssetClass", "OnLoaded", "LatentInfo"],
         ["KismetSystemLibrary.MakeLiteralInt"] = ["Value"],
         ["KismetTextLibrary.Format"] = ["InPattern", "InArgs"],
+        ["WidgetAnimationPlayCallbackProxy.CreatePlayAnimationProxyObject"] = ["Result", "Widget", "InAnimation", "StartAtTime", "NumLoopsToPlay", "PlayMode", "PlaybackSpeed"],
+        ["WidgetAnimationPlayCallbackProxy.CreatePlayAnimationTimeRangeProxyObject"] = ["Result", "Widget", "InAnimation", "StartAtTime", "EndAtTime", "NumLoopsToPlay", "PlayMode", "PlaybackSpeed"],
+        ["WidgetAnimationPlayCallbackProxy.NewPlayAnimationProxyObject"] = ["Result", "Widget", "InAnimation", "StartAtTime", "NumLoopsToPlay", "PlayMode", "PlaybackSpeed"],
+        ["WidgetAnimationPlayCallbackProxy.NewPlayAnimationTimeRangeProxyObject"] = ["Result", "Widget", "InAnimation", "StartAtTime", "EndAtTime", "NumLoopsToPlay", "PlayMode", "PlaybackSpeed"],
     }.ToFrozenDictionary();
 
     /// <param name="library">Name of the class, without its path.</param>

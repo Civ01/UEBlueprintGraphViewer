@@ -158,6 +158,8 @@ namespace UEBlueprintGraphViewer.Decompiler
             if (GlobalContext.IsClearingTempVars)
                 NodeExpansions.ClearSingleUseTemps(Graph);
 
+            GlobalContext.Enums.Apply(Graph.Nodes);
+
             // Connected ones are ordinary nodes: someone placed them, or they're the content of a macro of the game.
             var loose = LeftoverTemps.Loose(Graph.Nodes);
             if (loose.Count > 0)

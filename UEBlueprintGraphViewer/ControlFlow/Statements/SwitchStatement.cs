@@ -31,7 +31,7 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             KismetExpression instr = Context.GetInstr();
             GraphPin condition = GetSwitchConditionPin();
             if (_nodeType == SwitchNodeType.Enum)
-                _enumData = Context.Jmap.TryFindEnum(condition.PinType.PinSubCategoryObject);
+                _enumData = Context.Global.Enums.Find(condition.PinType.PinSubCategoryObject);
 
             // for some reason UE allows to compile switch with same case statements
             List<KeyValuePair<string, BlockJump?>> cases = [];

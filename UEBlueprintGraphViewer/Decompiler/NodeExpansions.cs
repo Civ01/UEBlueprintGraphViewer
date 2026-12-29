@@ -182,6 +182,8 @@ internal sealed partial class NodeExpansions
             {
                 "CreateProxyObjectForPlayMontage" => "Play Montage",
                 "CreateMoveToProxyObject" => "AI MoveTo",
+                "CreatePlayAnimationProxyObject" or "NewPlayAnimationProxyObject" => "Play Animation with Finished event",
+                "CreatePlayAnimationTimeRangeProxyObject" or "NewPlayAnimationTimeRangeProxyObject" => "Play Animation Time Range with Finished event",
                 var name => Title(name),
             };
             var node = new K2Node_AsyncTask(title, factory.FunctionName, factory.OuterName, parms, factory.NodeInstr)

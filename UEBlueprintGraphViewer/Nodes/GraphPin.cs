@@ -31,6 +31,8 @@ namespace UEBlueprintGraphViewer.Nodes
         public string Value = "";
         /// <summary>Full object path when <see cref="Value"/> is an object/class constant shown by its short name.</summary>
         public string? ObjectPath;
+        /// <summary>What the editor stores for <see cref="Value"/> where it shows something else: an enum entry's internal name, or its number.</summary>
+        public string? StoredValue;
 
         public bool IsNameHidden;
         public bool IsHidden { get; private set; }

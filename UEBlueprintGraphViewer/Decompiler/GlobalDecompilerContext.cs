@@ -20,6 +20,8 @@ namespace UEBlueprintGraphViewer.Decompiler
         /// <summary>Variables (owner, name) whose class isn't in the archives or the mappings.</summary>
         public readonly HashSet<(string Owner, string Name)> UnresolvedVariables = [];
 
+        public readonly EnumValues Enums;
+
         public bool IsParsingMacros = true;
         public bool IsClearingTempVars = true;
 
@@ -27,6 +29,7 @@ namespace UEBlueprintGraphViewer.Decompiler
         {
             CurrentAsset = asset;
             Game = game;
+            Enums = new EnumValues(asset, game);
             IsUbergraph = asset.IsEvent(function);
             FunctionToDecompile = function;
             CurrentFunction = IsUbergraph ? CurrentAsset.UbergraphFunction! : FunctionToDecompile;

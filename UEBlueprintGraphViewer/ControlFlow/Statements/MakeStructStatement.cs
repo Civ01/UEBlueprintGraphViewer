@@ -26,6 +26,7 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             while (IsThisMakeStructSetter(structVarName, out string propName, out KismetExpression? assignment, out EX_StructMemberContext? member))
             {
                 GraphPin memberPin = Context.Decompiler.ArgToPin(assignment!, propName);
+                Context.Global.Enums.TellMember(memberPin, assignment!, member!.Property);
                 structMembersPin.Add(memberPin);
                 memberNames.Add(ToName(member!.Property));
                 Context.MarkAsParsed();
@@ -108,7 +109,9 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             while (MakeStructStatement.ParseStructMemberAssignment(Context.GetInstr(), out string name, out string propName, out KismetExpression? assignment, out EX_StructMemberContext? member) &&
                    name == structVarName && !name.Starts("K2Node_MakeStruct_") && !memberNames.Contains(ToName(member!.Property)))
             {
-                members.Add(Context.Decompiler.ArgToPin(assignment!, propName));
+                var memberPin = Context.Decompiler.ArgToPin(assignment!, propName);
+                Context.Global.Enums.TellMember(memberPin, assignment!, member.Property);
+                members.Add(memberPin);
                 memberNames.Add(ToName(member.Property));
                 Context.MarkAsParsed();
                 Context.BlockIndex++;
