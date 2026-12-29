@@ -31,6 +31,7 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
                 memberNames.Add(ToName(member!.Property));
                 Context.MarkAsParsed();
                 Context.BlockIndex++;
+                RunConversions(o => ParseStructSetter(o, out string name, out _, out _, out _) && name == structVarName);
             }
 
             K2Node_MakeStruct node = new K2Node_MakeStruct(structName, structMembersPin, _firstInstr)
@@ -116,6 +117,7 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
                 Context.MarkAsParsed();
                 Context.BlockIndex++;
                 if (Context.BlockIndex >= Context.Block.Instructions.Count) break;
+                RunConversions(o => MakeStructStatement.ParseStructMemberAssignment(o, out string next, out _, out _, out var nextMember) && next == structVarName && !memberNames.Contains(ToName(nextMember!.Property)));
             }
 
             var node = new K2Node_SetFieldsInStruct(structPath.SubstringAfterLast('.'), structRef, members, structVar.PinType, first)

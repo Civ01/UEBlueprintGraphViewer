@@ -47,22 +47,22 @@ namespace UEBlueprintGraphViewer.Decompiler
 
         public void MarkAsParsed()
         {
-            Global.MarkAsParsed(Block.Instructions[BlockIndex].StatementIndex);
+            Global.MarkAsParsed(Block.Instructions[BlockIndex].StatementIndex, LastPin);
         }
 
         public void MarkAsParsedOffset(int offset)
         {
-            Global.MarkAsParsed(Block.Instructions[BlockIndex + offset].StatementIndex);
+            Global.MarkAsParsed(Block.Instructions[BlockIndex + offset].StatementIndex, LastPin);
         }
 
         public void MarkAsParsed(InstrBlock block, int index)
         {
-            Global.MarkAsParsed(block.Instructions[index].StatementIndex);
+            Global.MarkAsParsed(block.Instructions[index].StatementIndex, LastPin);
         }
 
         public void MarkAsParsedAndCanVisitAgain()
         {
-            Global.MarkAsParsedAndCanVisitAgain(Block.Instructions[BlockIndex].StatementIndex);
+            Global.MarkAsParsedAndCanVisitAgain(Block.Instructions[BlockIndex].StatementIndex, LastPin);
         }
 
         public void AddNode(BPNode node)

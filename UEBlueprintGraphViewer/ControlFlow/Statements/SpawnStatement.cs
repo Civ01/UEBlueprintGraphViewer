@@ -87,6 +87,10 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             context.MarkAsParsed();
             context.LocalVars.Create(VarInstrToName(letObj.Variable), _returnPin);
             context.BlockIndex++;
+
+            // The compiler works out the transform again for this call. In the editor it's only there once.
+            if (letObj.Assignment is EX_FinalFunction { Parameters: [_, EX_VariableBase transform, ..] } && context.LocalVars.TryFind(VarInstrToName(transform), out LocalVar? local))
+                context.Decompiler.Graph.RemoveUnread(local!.ParamPin.ParentNode);
         }
 
         private EX_FinalFunction GetSpawnCall(EX_LetObj spawnInstr)

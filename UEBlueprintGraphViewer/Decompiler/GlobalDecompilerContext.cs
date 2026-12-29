@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using UEBlueprintGraphViewer.Assets;
 using UEBlueprintGraphViewer.Engine;
+using UEBlueprintGraphViewer.Nodes;
 
 namespace UEBlueprintGraphViewer.Decompiler
 {
@@ -16,6 +17,8 @@ namespace UEBlueprintGraphViewer.Decompiler
 
         public readonly List<int> ParsedInstructions = [];
         public readonly HashSet<int> ParsedInstructionsCanVisitAgain = [];
+        /// <summary>The exec pin that led to an instruction when it was parsed. A path that gets there later goes wherever that pin goes.</summary>
+        public readonly Dictionary<int, GraphPin> ExecBefore = [];
         
         /// <summary>Variables (owner, name) whose class isn't in the archives or the mappings.</summary>
         public readonly HashSet<(string Owner, string Name)> UnresolvedVariables = [];
@@ -40,15 +43,16 @@ namespace UEBlueprintGraphViewer.Decompiler
             return !ParsedInstructions.Contains(statementIndex) || ParsedInstructionsCanVisitAgain.Contains(statementIndex);
         }
 
-        public void MarkAsParsed(int index)
+        public void MarkAsParsed(int index, GraphPin? execBefore = null)
         {
+            if (execBefore != null) ExecBefore.TryAdd(index, execBefore);
             if (!ParsedInstructions.Contains(index))
                 ParsedInstructions.Add(index);
         }
 
-        public void MarkAsParsedAndCanVisitAgain(int index)
+        public void MarkAsParsedAndCanVisitAgain(int index, GraphPin? execBefore = null)
         {
-            MarkAsParsed(index);
+            MarkAsParsed(index, execBefore);
             ParsedInstructionsCanVisitAgain.Add(index);
         }
     }

@@ -140,6 +140,8 @@ namespace UEBlueprintGraphViewer.Decompiler
                 _result.AddProblem($"{e.Message}\n{e.StackTrace}", null, true);
             }
 
+            ConnectJoins();
+
             // remove connections to phantom pins
             foreach (BPNode node in Graph.Nodes)
             {
@@ -251,10 +253,10 @@ namespace UEBlueprintGraphViewer.Decompiler
                     localVars.Create(track.PropertyName, entryNode.Tracks[track.TrackName]);
                 }
                 
-                UFunction updateFunc = GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == timeline.UpdateFunctionName)!;
-                UFunction finishedFunc = GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == timeline.FinishedFunctionName)!;
-                StartDecompilation(localVars.Clone(), entryNode.Update, flowContext, entryPoints[updateFunc]);
-                StartDecompilation(localVars, entryNode.Finished, flowContext, entryPoints[finishedFunc]);
+                if (GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == timeline.UpdateFunctionName) is { } updateFunc)
+                    StartDecompilation(localVars.Clone(), entryNode.Update, flowContext, entryPoints[updateFunc]);
+                if (GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == timeline.FinishedFunctionName) is { } finishedFunc)
+                    StartDecompilation(localVars, entryNode.Finished, flowContext, entryPoints[finishedFunc]);
             }
             
             // Decompiling every graph events
@@ -270,7 +272,8 @@ namespace UEBlueprintGraphViewer.Decompiler
 
             foreach (var data in GlobalContext.CurrentAsset.ComponentDelegates.Where(o => o.FunctionName != "None"))
             {
-                UFunction func = GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == data.FunctionName)!;
+                // Bindings can outlive their event.
+                if (GlobalContext.CurrentAsset.SortedEvents.Find(o => o.Name.ToString() == data.FunctionName) is not { } func) continue;
                 LocalVariablesStorage localVars = GetEventParamPins(func);
                 var boundEvent = new K2Node_ComponentBoundEvent(func.Name, $"{data.DelegateName} ({data.ComponentName})", localVars.GetLocalPins(), null) { FunctionFlags = func.FunctionFlags };
                 ResolveComponentBinding(boundEvent, data);
@@ -539,9 +542,7 @@ namespace UEBlueprintGraphViewer.Decompiler
                     // if statement is already parsed just connect to corresponding node
                     if (!GlobalContext.CanVisitThisInstruction(instr.StatementIndex))
                     {
-                        BPNode? node = FindNearestNode(instr.StatementIndex);
-                        if (node != null)
-                            Connect(context.LastPin, node.ExecPin);
+                        _joins.Add((context.LastPin, instr.StatementIndex));
                         return;
                     }
 
@@ -663,24 +664,38 @@ namespace UEBlueprintGraphViewer.Decompiler
             }
         }
 
-        // Returns the nearest node to the expression by array index
-        private BPNode? FindNearestNode(int index)
+        /// <summary>Paths that ran into an instruction another path had parsed already: the pin they come from, and that instruction.</summary>
+        private readonly List<(GraphPin Pin, int Index)> _joins = [];
+
+        /// <summary>
+        /// Wires each of them to where the first path went from there: the next node, which may be a Return node or a Timeline's input, or nowhere if
+        /// nothing followed. Done when all nodes exist, as the first path can still be at it (a loop).
+        /// </summary>
+        private void ConnectJoins()
         {
-            int indexInArray = GlobalContext.ParsedInstructions.IndexOf(index);
+            var joins = new Dictionary<GraphPin, int>();
+            foreach (var (pin, index) in _joins) joins.TryAdd(pin, index);
 
-            int count = GlobalContext.ParsedInstructions.Count;
-            while (indexInArray + 1 < count)
+            var targets = new List<(GraphPin Pin, GraphPin Target)>();
+            foreach (var (pin, index) in _joins)
             {
-                int StatementIndex = GlobalContext.ParsedInstructions[indexInArray];
-                BPNode? node = Graph.FindConnectableNode(StatementIndex);
-
-                if (node != null)
-                    return node;
-
-                indexInArray++;
+                var (at, seen) = (index, new HashSet<int>());
+                while (seen.Add(at))
+                {
+                    if (!GlobalContext.ExecBefore.TryGetValue(at, out var before))
+                    {
+                        _result.AddProblem($"A wire is missing: it leads into the middle of a node ({pin.ParentNode?.Name} to @{at})", null, true);
+                        break;
+                    }
+                    if (before.LinkedTo.FirstOrDefault() is { } target)
+                    {
+                        targets.Add((pin, target));
+                        break;
+                    }
+                    if (!joins.TryGetValue(before, out at)) break; // the path ends there
+                }
             }
-
-            return null;
+            foreach (var (pin, target) in targets) Connect(pin, target);
         }
 
         /// <param name="hasRealTypes">False for functions that take any type (array library): their declared types mean nothing.</param>
@@ -839,7 +854,7 @@ namespace UEBlueprintGraphViewer.Decompiler
             return Pin;
         }
 
-        private BPNode? InstrToNodes(KismetExpression instr, UObject? targetConst = null, string targetConstPathName = "")
+        internal BPNode? InstrToNodes(KismetExpression instr, UObject? targetConst = null, string targetConstPathName = "")
         {
             switch (instr)
             {

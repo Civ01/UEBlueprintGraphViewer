@@ -68,6 +68,18 @@ namespace UEBlueprintGraphViewer
             return Nodes.Find(o => o.StatementIndex == index && o.ExecPin != null);
         }
 
+        /// <summary>Removes a pure node if nothing reads it, then the ones that were only there for it.</summary>
+        public void RemoveUnread(BPNode? node)
+        {
+            if (node is not { Pure: true, ExecPin: null } || !Nodes.Contains(node) || node.Output.Any(o => o.LinkedTo.Any(l => l.ParentNode != null))) return; // pins without a node are the decompiler's own
+            var sources = node.Input.SelectMany(o => o.LinkedTo).Select(o => o.ParentNode).Where(o => o != null).Distinct().ToList();
+            RemoveNode(node);
+            foreach (var source in sources) RemoveUnread(source);
+        }
+
+        /// <summary>Pure nodes that nothing reads, left out by the layout.</summary>
+        public readonly List<BPNode> Unused = [];
+
         // Split graph on subgraphs to layout them separately
         void FindClusters()
         {
@@ -86,9 +98,15 @@ namespace UEBlueprintGraphViewer
                     Clusters.Add(cluster);
             }
 
-            if (ParsedNodes.Count != Nodes.Count)
+            // What nothing leads to, but does something: a Timeline that's never played, the rest after a node that has no output for it, …
+            foreach (BPNode Node in Nodes.Where(o => o is K2Node_Timeline || !o.Pure && o.ExecPin != null)
+                         .OrderBy(o => o is not K2Node_Timeline).ThenBy(o => o.ExecPin?.LinkedTo.Count > 0).ToList())
             {
-                //throw new Exception("Failed to walk through nodes");
+                List<BPNode> cluster = [];
+                Walk(Node, cluster, ParsedNodes);
+
+                if (cluster.Count > 0)
+                    Clusters.Add(cluster);
             }
 
             void Walk(BPNode node, List<BPNode> cluster, List<BPNode> ParsedNodes)
@@ -122,9 +140,14 @@ namespace UEBlueprintGraphViewer
             foreach (List<BPNode> cluster in Clusters)
             {
                 bool found = true;
+                int unresolved = int.MaxValue;
                 while (found)
                 {
                     found = false;
+                    // a loop nothing leads into: start anywhere
+                    int left = cluster.Count(o => !o.Pure && layers[o] == int.MinValue);
+                    if (left == unresolved) layers[cluster.First(o => !o.Pure && layers[o] == int.MinValue)] = 0;
+                    unresolved = left;
                     foreach (BPNode node in cluster.Where((o => !o.Pure)))// && !o.HeaderHidden)))
                     {
                         if (layers[node] != int.MinValue)
@@ -369,6 +392,8 @@ namespace UEBlueprintGraphViewer
             
             // HACK: remove all nodes without a cluster
             // TODO: figure out a way to not generate them
+            var kept = Clusters.SelectMany(o => o).ToHashSet();
+            Unused.AddRange(Nodes.Where(o => !kept.Contains(o)));
             Nodes = Clusters.SelectMany(o => o).ToList();
             
             foreach (BPNode node in Nodes)
@@ -1145,7 +1170,7 @@ namespace UEBlueprintGraphViewer
                         foreach (var pin3 in pin2.LinkedTo)
                         {
                             if (pin2.IsInput) newPin.PinType = pin3.PinType;
-                            Utils.Connect(newPin, pin3);
+                            if (!newPin.LinkedTo.Contains(pin3)) Utils.Connect(newPin, pin3); // several ways out of a macro can be one pin of its node
                         }
                     }
                 }

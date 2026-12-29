@@ -28,6 +28,8 @@ public static partial class KnownFunctions
         ["KismetMathLibrary.Max"] = ["A", "B"],
         ["KismetMathLibrary.Not_PreBool"] = ["A"],
         ["KismetNodeHelperLibrary.GetEnumeratorValueFromIndex"] = ["Enum", "EnumeratorIndex"],
+        ["KismetNodeHelperLibrary.GetEnumeratorName"] = ["Enum", "EnumeratorValue"],
+        ["KismetNodeHelperLibrary.GetEnumeratorUserFriendlyName"] = ["Enum", "EnumeratorValue"],
         ["KismetNodeHelperLibrary.GetValidValue"] = ["Enum", "EnumeratorValue"],
         ["KismetSystemLibrary.IsValid"] = ["Object"],
         ["KismetSystemLibrary.LoadAsset"] = ["WorldContextObject", "Asset", "OnLoaded", "LatentInfo"],

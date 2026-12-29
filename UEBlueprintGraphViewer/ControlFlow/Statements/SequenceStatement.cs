@@ -33,8 +33,10 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             Context.AddNode(node);
             Connect(Context.LastPin, node.ExecPin);
 
+            // A jump to one of these skips the last outputs: that's a Do Once or Gate whose own Sequence was merged with the one in front of it.
+            // Its first output is where that macro starts; the macro patterns take care of the rest.
             for (int i = 1; i < branchesCount - 1; i++)
-                Context.MarkAsParsedOffset(i);
+                Context.Global.MarkAsParsed(Context.GetInstrOffset(i).StatementIndex, node.Output[0]);
 
             for (int i = 0; i < branchesCount; i++)
             {

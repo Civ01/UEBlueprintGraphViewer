@@ -220,11 +220,11 @@ namespace UEBlueprintGraphViewer.Engine
                     pinType = PinType.Byte;
                     break;
                 case EX_VectorConst exp:
-                    value = $"({exp.Value})";
+                    value = $"(X={Number(exp.Value.X)} Y={Number(exp.Value.Y)} Z={Number(exp.Value.Z)})";
                     pinType = PinType.Vector;
                     break;
                 case EX_Vector3fConst exp:
-                    value = $"({exp.Value})";
+                    value = $"(X={Number(exp.Value.X)} Y={Number(exp.Value.Y)} Z={Number(exp.Value.Z)})";
                     pinType = PinType.Vector;
                     break;
                 case EX_RotationConst exp:
@@ -236,9 +236,16 @@ namespace UEBlueprintGraphViewer.Engine
                     pinType = PinType.Transform;
                     break;
                 case EX_SoftObjectConst exp:
-                    EX_StringConst path = (EX_StringConst)exp.Value;
-                    value = path.Value;
+                    value = exp.Value.GetStringConstValue(); // of either kind: paths can have any characters
                     pinType = PinType.SoftObject;
+                    break;
+                case EX_PropertyConst exp:
+                    value = PropertiesUtils.ToName(exp.Property);
+                    pinType = PinType.Unknown;
+                    break;
+                case EX_FieldPathConst exp:
+                    value = exp.Value.GetStringConstValue();
+                    pinType = PinType.Unknown;
                     break;
                 case EX_ObjectConst exp:
                     value = PackageIndexToName(exp.Value);
@@ -278,6 +285,9 @@ namespace UEBlueprintGraphViewer.Engine
 
             return true;
         }
+
+        /// <summary>At most six decimals, as the editor writes them; the type's own text has three.</summary>
+        private static string Number(double value) => value.ToString("F6", System.Globalization.CultureInfo.InvariantCulture) is var text && text.EndsWith("000") ? text[..^3] : text;
 
         public static bool IsCallFuncInstr(KismetExpression expr)
         {

@@ -24,7 +24,7 @@ namespace UEBlueprintGraphViewer.Engine
             };
         }
 
-        private static string GetStringConstValue(this KismetExpression ex)
+        public static string GetStringConstValue(this KismetExpression ex)
         {
             return ex switch
             {
@@ -59,31 +59,26 @@ namespace UEBlueprintGraphViewer.Engine
             List<string> parms = [];
             for (int i = 0; i < ex.Properties.Length; i++)
             {
-                ParseConstExpr(ex.Properties[i], game, out string value, out _);
+                string value = ConstValue(ex.Properties[i], game);
                 parms.Add(properties[i] == "" ? value : $"{StructMemberNameToFriendlyName(properties[i])}={value}");
             }
 
             return $"({string.Join("; ", parms)})";
         }
 
+        /// <summary>A constant inside another. One of a kind that isn't known shows as its instruction, not as nothing.</summary>
+        private static string ConstValue(KismetExpression expr, GameSettings game) => ParseConstExpr(expr, game, out string value, out _) ? value : expr.Token.ToString();
+
         public static string GetArrayValue(this EX_ArrayConst ex, GameSettings game)
         {
-            var parms = ex.Elements.Select(o =>
-            {
-                ParseConstExpr(o, game, out string value, out _);
-                return value;
-            });
+            var parms = ex.Elements.Select(o => ConstValue(o, game));
 
             return $"[{string.Join(", ", parms)}]";
         }
         
         public static string GetSetValue(this EX_SetConst ex, GameSettings game)
         {
-            var parms = ex.Elements.Select(o =>
-            {
-                ParseConstExpr(o, game, out string value, out _);
-                return value;
-            });
+            var parms = ex.Elements.Select(o => ConstValue(o, game));
 
             return $"{{{string.Join(", ", parms)}}}";
         }
