@@ -11,9 +11,10 @@ namespace UEBlueprintGraphViewer.Nodes
         // Object to set this variable
         private GraphPin? ContextPin;
         
-        public PropertyData Property;
+        /// <summary>Null if what's set is only known when it runs: by reference, picked by a Select.</summary>
+        public PropertyData? Property;
         
-        public K2Node_VariableSet(PropertyData data, GraphPin ValuePin, GraphPin? ContextPin, KismetExpression Instr) : base("SET", Instr)
+        public K2Node_VariableSet(PropertyData? data, GraphPin ValuePin, GraphPin? ContextPin, KismetExpression Instr) : base("SET", Instr)
         {
             Property = data;
             HeaderHidden = true;

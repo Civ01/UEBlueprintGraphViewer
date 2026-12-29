@@ -658,11 +658,13 @@ namespace UEBlueprintGraphViewer.Decompiler
         {
             List<GraphPin> args = [];
 
-            for (int i = 0; i < properties.Count; i++)
+            int next = 0;
+            foreach (PropertyData property in properties)
             {
-                PropertyData property = properties[i];
-
                 if (!property.IsFunctionParam()) continue;
+
+                // The return value isn't among the arguments. It's usually the last one, but a Blueprint can have an output of that name anywhere.
+                int i = property.Flags.HasFlag(EPropertyFlags.ReturnParm) ? parameters.Length : next++;
 
                 GraphPin pin;
 
@@ -873,14 +875,16 @@ namespace UEBlueprintGraphViewer.Decompiler
                         DelegateData data = GetDelegateInfo(bindDelegate.Delegate, null);
                         string eventName = bindDelegate.FunctionName.ToString();
 
-                        if (LocalVars.TryFind(data.Name, out LocalVar? var))
+                        // The function can be another object's.
+                        if (bindDelegate.ObjectTerm is not EX_Self)
                         {
-                            var!.ParamPin.Value = eventName;
+                            var createNode = new K2Node_CreateDelegate(eventName, ArgToPin(bindDelegate.ObjectTerm, "Object"), instr);
+                            Graph.AddNode(createNode);
+                            LocalVars.Create(data.Name, createNode.EventPin);
                         }
                         else
                         {
-                            GraphPin pin = new GraphPin("", eventName, EEdGraphPinDirection.EGPD_Input, MakePinType(PinType.Delegate));
-                            LocalVars.Create(data.Name, pin);
+                            LocalVars.Create(data.Name, new GraphPin("", eventName, EEdGraphPinDirection.EGPD_Input, MakePinType(PinType.Delegate)));
                         }
                         return null;
                     }
@@ -1204,8 +1208,8 @@ namespace UEBlueprintGraphViewer.Decompiler
 
             if (delegateToAddExpr != null)
             {
-                string eventName = VarInstrToName(delegateToAddExpr);
-                data.Delegate = LocalVars.Find(eventName).ParamPin;
+                // A pin of its own: the event can come from another node (a parameter), or be bound more than once.
+                data.Delegate = ArgToPin(delegateToAddExpr, "Event");
             }
 
             return data;
@@ -1253,10 +1257,13 @@ namespace UEBlueprintGraphViewer.Decompiler
 
         private BPNode? ProcessLetNode(KismetExpression instr, KismetExpression variable, KismetExpression assignment)
         {
-            if (variable is EX_ArrayGetByRef)
+            // Set by reference: what to set is an element of an array, or one of several variables that a Select picks.
+            if (variable is EX_ArrayGetByRef or EX_SwitchValue)
             {
                 var variablePin = ArgToPin(variable, "Reference");
-                return new K2Node_VariableSet(variablePin.Property, ArgToPin(assignment, "New value"), variablePin, instr);
+                var newValue = ArgToPin(assignment, "New value");
+                GiveType(newValue, variablePin.PinType);
+                return new K2Node_VariableSet(variable is EX_SwitchValue ? null : variablePin.Property, newValue, variablePin, instr);
             }
 
             GetVarWithTarget(variable, out PropertyData property, out GraphPin? contextInputPin);

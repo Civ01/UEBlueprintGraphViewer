@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CUE4Parse.UE4.Objects.Engine;
 using CUE4Parse.UE4.Objects.UObject;
 using UEBlueprintGraphViewer.Decompiler;
 using static UEBlueprintGraphViewer.Engine.Utils;
@@ -38,7 +39,7 @@ namespace UEBlueprintGraphViewer.Engine
             List<string>? properties = null;
             var struc = ex.Struct.Load();
             
-            var isNative = struc is UScriptClass or UScriptStruct;
+            var isNative = struc is UScriptClass or UScriptStruct and not UUserDefinedStruct;
             if (isNative && game.Jmap.TryFindProperties(ex.Struct, out List<PropertyData>? props))
                 properties = [.. props!.Where(o => !o.Flags.HasFlag(EPropertyFlags.Transient)).Select(o => o.Name)];
             
