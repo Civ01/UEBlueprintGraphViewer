@@ -16,8 +16,12 @@ namespace UEBlueprintGraphViewer.Nodes
         /// <summary>Full path of the component's class, null if only known at runtime.</summary>
         public string? ComponentClass { get; }
 
-        public K2Node_AddComponent(K2Node_CallFunction call, List<GraphPin> parms) : base(call.FunctionName, call.OuterName, parms, call.NodeInstr, false)
+        /// <summary>The pins of the component's variables with Expose on Spawn, which can have any name.</summary>
+        public IReadOnlyList<GraphPin> Exposed { get; }
+
+        public K2Node_AddComponent(K2Node_CallFunction call, List<GraphPin> parms, IReadOnlyList<GraphPin> exposed) : base(call.FunctionName, call.OuterName, parms, call.NodeInstr, false)
         {
+            Exposed = exposed;
             FunctionFlags = call.FunctionFlags;
             DeclaringClass = call.DeclaringClass;
             var type = parms.Find(p => p.IsOutput && p.PinType.PinCategory == PinType.Object)?.PinType.PinSubCategoryObject;

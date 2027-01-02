@@ -160,7 +160,7 @@ namespace UEBlueprintGraphViewer.Decompiler
             }
             
             if (GlobalContext.IsClearingTempVars)
-                NodeExpansions.ClearSingleUseTemps(Graph);
+                NodeExpansions.ClearSingleUseTemps(Graph, message => _result.AddProblem(message, null, false));
 
             // A Select's temporaries can lie between a loop's nodes, which then only look like the macro once those are gone.
             if (GlobalContext.IsParsingMacros && Graph.Nodes.Any(n => n is K2Node_TemporaryVariable))
@@ -874,12 +874,15 @@ namespace UEBlueprintGraphViewer.Decompiler
                         var funcOuter = finalFunc.StackNode.ResolvedObject?.Outer;
                         var func = TryFindFunction(() => FindFunctionInAsset(funcOuter?.Load(), funcOuter?.GetPathName() ?? "", finalFunc.StackNode.Name));
                         if (func == null)
-                            return UnresolvedCall(finalFunc.StackNode.Name, funcOuter?.GetPathName() ?? "?", finalFunc.Parameters, finalFunc, instr, finalFunc is EX_CallMath);
+                            return UnresolvedCall(finalFunc.StackNode.Name, funcOuter?.GetPathName() ?? "?", finalFunc.Parameters, finalFunc, instr, finalFunc is EX_CallMath, targetConst == null && string.IsNullOrEmpty(targetConstPathName));
 
                         List<GraphPin> parms = ParseArgs(finalFunc.Parameters, func.Params,
                             func.Outer.Name is not ("/Script/Engine.KismetArrayLibrary" or "/Script/Engine.BlueprintMapLibrary" or "/Script/Engine.BlueprintSetLibrary"));
 
-                        var call = MakeCall(func.Name, func.Outer.Name, finalFunc, parms, instr, func.IsPure);
+                        // By name unless it's final, or the parent's version is meant.
+                        var call = finalFunc is not EX_CallMath && !func.Flags.HasFlag(EFunctionFlags.FUNC_Final) && !func.Flags.HasFlag(EFunctionFlags.FUNC_Static)
+                            ? new K2Node_CallParentFunction(func.Name, func.Outer.Name, parms, instr, func.IsPure)
+                            : MakeCall(func.Name, func.Outer.Name, finalFunc, parms, instr, func.IsPure);
                         call.FunctionFlags = func.Flags;
                         call.DeclaringClass = func.Outer.Name;
                         return call;
@@ -1089,18 +1092,24 @@ namespace UEBlueprintGraphViewer.Decompiler
         /// are the compiler's <c>CallFunc_{Function}_{Param}</c> temporaries, which give their names and types; inputs keep
         /// their order but not their names; a trailing self is a function library's hidden world context.
         /// </summary>
-        private BPNode UnresolvedCall(string funcName, string outerPath, KismetExpression[] parameters, KismetExpression expr, KismetExpression instr, bool pure)
+        private BPNode UnresolvedCall(string funcName, string outerPath, KismetExpression[] parameters, KismetExpression expr, KismetExpression instr, bool pure, bool isOnSelf = false)
         {
             // Once per function, not per call. Without a .jmap it goes for all C++ functions.
             var isExpected = !GlobalContext.Game.Jmap.HasFunctions;
             if (!isExpected && _unresolvedFunctions.Add((outerPath, funcName)))
                 _result.AddProblem($"Function {funcName} not found in {(outerPath is null or "" or UnknownClass ? "a class that isn't loaded" : outerPath)}: its pins are inferred from the call (input names unknown)", null, false);
 
-            var names = IsPromotableOperator(funcName, outerPath, expr) ? ["A", "B"] : KnownFunctions.ParametersOf((outerPath ?? "").SubstringAfterLast('.'), funcName);
+            // Called directly and on self, although this Blueprint has one of that name: the parent's version, with the same parameters.
+            var ownClass = GlobalContext.CurrentAsset.GeneratedClass;
+            var overriding = isOnSelf && expr is EX_FinalFunction and not EX_CallMath && ownClass != null && outerPath != ownClass.GetPathName()
+                ? ownClass.FuncMap.FirstOrDefault(f => f.Key.Text == funcName).Value?.Load() as UFunction : null;
+            var names = IsPromotableOperator(funcName, outerPath, expr) ? ["A", "B"]
+                : overriding != null ? GetStructProperties(overriding).Where(p => p.IsFunctionParam()).Select(p => p.Name).ToArray()
+                : KnownFunctions.ParametersOf((outerPath ?? "").SubstringAfterLast('.'), funcName);
             var args = InferArgs(parameters, $"CallFunc_{funcName}_", names, expr is EX_CallMath);
             var assumed = false;
             if (!GlobalContext.Game.Jmap.HasFunctions) pure = IsPure(funcName, outerPath ?? "", expr, args, out assumed);
-            var call = MakeCall(funcName, outerPath ?? "", expr, args, instr, pure);
+            var call = overriding != null ? new K2Node_CallParentFunction(funcName, outerPath ?? "", args, instr, pure) : MakeCall(funcName, outerPath ?? "", expr, args, instr, pure);
             call.IsPurityAssumed = assumed;
             if (expr is EX_FinalFunction && outerPath?.StartsWith('/') == true) call.DeclaringClass = outerPath; // named in the call itself
             _unresolvedCalls.Add(call);

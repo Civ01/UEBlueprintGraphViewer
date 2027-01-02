@@ -31,6 +31,9 @@ namespace UEBlueprintGraphViewer.Engine
 
         public string DefaultValue;
 
+        /// <summary>The function that runs when its value is replicated (RepNotify), null if there's none or the class isn't a Blueprint's.</summary>
+        public string? RepNotifyFunction;
+
         /// <summary>The class that declares it isn't in the archives or the mappings: only name and owner are known.</summary>
         public bool IsUnresolved;
 
@@ -86,6 +89,7 @@ namespace UEBlueprintGraphViewer.Engine
             Owner = owner.GetPathName();
             OwnerObject = owner;
             Flags = prop.GetFlags();
+            RepNotifyFunction = (prop.New?.RepNotifyFunc ?? prop.Old?.RepNotifyFunc) is { IsNone: false } notify ? notify.Text : null;
             MakePinType(prop);
             if (prop.New is FMulticastInlineDelegateProperty d)
             {

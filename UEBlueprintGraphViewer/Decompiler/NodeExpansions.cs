@@ -24,7 +24,13 @@ internal sealed partial class NodeExpansions
     public static void Collapse(BPGraph graph, Action<string> onError)
     {
         var pass = new NodeExpansions(graph);
-        foreach (var step in new[] { pass.EnumLoops, pass.AsyncTasks, pass.LoadAssets, pass.SharedSelects, pass.IncrementInts, pass.CompareInts, pass.DoOnceResets, pass.DoNs, pass.FormatTexts, pass.DataTableRows, pass.Messages })
+        pass.Run(onError, pass.ReplicatedSets, pass.EnumLoops, pass.AsyncTasks, pass.LoadAssets, pass.SharedSelects, pass.IncrementInts, pass.CompareInts, pass.DoOnceResets, pass.DoNs, pass.FormatTexts, pass.DataTableRows, pass.Messages, pass.ConvertAssets);
+        graph.Nodes.RemoveAll(pass._removed.Contains);
+    }
+
+    private void Run(Action<string> onError, params Action[] steps)
+    {
+        foreach (var step in steps)
         {
             try
             {
@@ -35,7 +41,6 @@ internal sealed partial class NodeExpansions
                 onError($"Restoring editor nodes ({step.Method.Name}) failed: {e.Message}\n{e.StackTrace}");
             }
         }
-        graph.Nodes.RemoveAll(pass._removed.Contains);
     }
 
     /// <summary>
@@ -43,7 +48,7 @@ internal sealed partial class NodeExpansions
     /// a value can pass through several of them, and joins the execution around the removed assignments.
     /// Local variable and Assign nodes placed in the graph (they can be pasted there from a macro) stay.
     /// </summary>
-    public static void ClearSingleUseTemps(BPGraph graph)
+    public static void ClearSingleUseTemps(BPGraph graph, Action<string> onError)
     {
         var pass = new NodeExpansions(graph);
         for (var changed = true; changed;)
@@ -64,8 +69,8 @@ internal sealed partial class NodeExpansions
                 changed = true;
             }
         }
-        pass.ArrayTargets(); // now, as a Select's temporaries can be in the loop
-        pass.AddComponents(); // now, as what's left of the temporaries says which values belong to it
+        // Now, as a Select's temporaries can be in the loop, and what's left of them says which values belong to an added component.
+        pass.Run(onError, pass.ArrayTargets, pass.AddComponents);
         graph.Nodes.RemoveAll(pass._removed.Contains);
     }
 
@@ -460,6 +465,56 @@ internal sealed partial class NodeExpansions
     }
 
     /// <summary>
+    /// Setting a replicated variable: the compiler puts FlushNetDormancy before it, and after it the call of its RepNotify function and, with the push model on,
+    /// MarkPropertyDirtyFromRepIndex (FKCHandler_VariableSet::Transform). The last one also follows calls that take such a variable by reference, and nothing else can call it.
+    /// </summary>
+    private void ReplicatedSets()
+    {
+        foreach (var dirty in All<K2Node_CallFunction>().Where(c => c is { FunctionName: "MarkPropertyDirtyFromRepIndex", ExecPin: not null, ExecOutPin: not null })) RemoveFromExec(dirty);
+
+        foreach (var set in All<K2Node_VariableSet>())
+        {
+            if (set.Property?.Flags.HasFlag(CUE4Parse.UE4.Objects.UObject.EPropertyFlags.Net) != true) continue;
+            if (Single(set.ExecPin) is { ParentNode: K2Node_CallFunction { FunctionName: "FlushNetDormancy" } flush } before && Single(before) == set.ExecPin && SameTarget(flush, set))
+                RemoveFromExec(flush);
+            if (set.Property.RepNotifyFunction is { } notify && Single(set.ExecOutPin) is { ParentNode: K2Node_CallFunction call } after && call.FunctionName == notify &&
+                after == call.ExecPin && Single(after) == set.ExecOutPin && SameTarget(call, set))
+            {
+                RemoveFromExec(call);
+                set.Name = "SET w/ Notify";
+            }
+        }
+
+        static bool SameTarget(BPNode call, K2Node_VariableSet set)
+        {
+            var (a, b) = (call.Input.Find(p => p.PinName == "Target"), set.Input.Find(p => p.PinName == "Target" && p != set.ValuePin));
+            return a is not { LinkedTo.Count: > 0 } && b is not { LinkedTo.Count: > 0 } || a != null && b != null && SameValue(a, b);
+        }
+    }
+
+    /// <summary>UK2Node_ConvertAsset: the library's conversion and, from soft to hard, a pure cast to the reference's own class.</summary>
+    private void ConvertAssets()
+    {
+        foreach (var call in All<K2Node_CallFunction>())
+        {
+            if (call is K2Node_ConvertAsset || call.OuterName != "/Script/Engine.KismetSystemLibrary") continue;
+            if (call.FunctionName is not ("Conv_SoftObjectReferenceToObject" or "Conv_SoftClassReferenceToClass" or "Conv_ObjectToSoftObjectReference" or "Conv_ClassToSoftClassReference")) continue;
+            if (call.Input.Find(p => p.LinkedTo.Count == 1) is not { } source || call.GetFirstOutputParam() is not { } result) continue;
+
+            var from = Single(source)!.PinType;
+            var type = result.PinType;
+            if (from.PinSubCategoryObject is { Length: > 0 } path && path != None) type.PinSubCategoryObject = path;
+            var (input, output) = (In("Input", source.PinType with { PinSubCategoryObject = type.PinSubCategoryObject }), Out("Output", type));
+            var cast = Single(result)?.ParentNode as K2Node_DynamicCast;
+            if (cast is not { ExecPin: null } || cast.AsObjectPin.PinType.PinSubCategoryObject != type.PinSubCategoryObject || cast.Output.Any(p => p != cast.AsObjectPin && p.LinkedTo.Count > 0)) cast = null;
+
+            MoveLinks(source, input);
+            MoveLinks(cast?.AsObjectPin ?? result, output);
+            Replace(cast == null ? [call] : [call, cast], new K2Node_ConvertAsset(call, input, output), call);
+        }
+    }
+
+    /// <summary>
     /// A call whose Target is an array (UK2Node_CallFunction::CallForEachElementInArrayExpansion): i = 0 → Branch(i &lt; Length) → the call on Get(i) → i = i + 1 → Branch.
     /// Whoever builds that loop by hand uses a macro or a variable; only the compiler does it with a temporary.
     /// </summary>
@@ -501,24 +556,25 @@ internal sealed partial class NodeExpansions
         foreach (var add in All<K2Node_CallFunction>())
         {
             if (add is K2Node_AddComponent || add.FunctionName is not (K2Node_AddComponent.Template or K2Node_AddComponent.ByClass) || add.OuterName != "/Script/Engine.Actor") continue;
-            if (add.ExecPin == null || add.ExecOutPin == null || add.Input.Find(p => p.PinName == "bDeferredFinish") is not { } deferred) continue;
+            if (add.ExecPin == null || add.ExecOutPin == null) continue;
+            var deferred = add.Input.Find(p => p.PinName == "bDeferredFinish"); // from 4.26 on; before, no variables were exposed
             var transform = add.Input.Find(p => p.PinName == "RelativeTransform");
             var component = add.Output.Find(p => p != add.ExecOutPin);
             if (transform == null || component == null) continue;
 
             var exposed = new List<GraphPin>();
-            if (deferred.Value.Equals("true", StringComparison.OrdinalIgnoreCase) && !TakeIn(add, transform, component, exposed)) continue;
+            if (string.Equals(deferred?.Value, "true", StringComparison.OrdinalIgnoreCase) && !TakeIn(add, transform, component, exposed)) continue;
 
             // The editor hides what's for the compiler. What finds the template is still needed for copying.
             List<GraphPin> parms = add.FunctionName == K2Node_AddComponent.ByClass
                 ? add.Input.Where(p => p != add.ExecPin && p != deferred).ToList()
                 : add.Input.Where(p => p != add.ExecPin).ToList();
-            deferred.Value = "false";
-            foreach (var pin in parms.Where(p => p == deferred || p.PinName is "TemplateName" or "ComponentTemplateContext").Where(p => p.LinkedTo.Count == 0)) pin.HidePin();
+            deferred?.Value = "false";
+            foreach (var pin in parms.Where(p => p.PinName == "bDeferredFinish" || p.PinName is "TemplateName" or "ComponentTemplateContext").Where(p => p.LinkedTo.Count == 0)) pin.HidePin();
             parms.AddRange(exposed);
             parms.Add(component);
 
-            var node = new K2Node_AddComponent(add, parms);
+            var node = new K2Node_AddComponent(add, parms, exposed);
             MoveLinks(add.ExecPin, node.ExecPin!);
             MoveLinks(add.ExecOutPin, node.ExecOutPin!);
             Replace([add], node, add);
@@ -531,7 +587,7 @@ internal sealed partial class NodeExpansions
         var values = new Dictionary<BPNode, GraphPin>(); // what a temporary has at this point
         var assigns = new List<BPNode>();
         var nodes = new List<BPNode>();
-        var setters = new List<(string Name, GraphPin Value, GraphPin Source)>();
+        var setters = new List<(string Name, GraphPin Value, GraphPin Source, bool IsObject)>();
         K2Node_AssignmentStatement? before = null;
         if (Single(transform)?.ParentNode is K2Node_TemporaryVariable temp)
         {
@@ -555,10 +611,10 @@ internal sealed partial class NodeExpansions
                 case K2Node_CallFunction { FunctionName: "FinishAddComponent" } call when Single(call.Input.Find(p => p.PinName == "Component")) == component:
                     nodes.Add(finish = call);
                     break;
-                case K2Node_CallFunction set when set.FunctionName.StartsWith("Set", StringComparison.Ordinal) && set.FunctionName.EndsWith("PropertyByName", StringComparison.Ordinal) &&
+                case K2Node_CallFunction set when ControlFlow.Statements.SpawnStatement.IsByNameSetter(set.FunctionName) &&
                                                   set.Input.Where(p => p != set.ExecPin && p.PinName != "Target").ToList() is [var target, { LinkedTo.Count: 0 } name, var value] && Single(target) == component:
                     nodes.Add(set);
-                    setters.Add((name.Value, value, ValueOf(value)));
+                    setters.Add((name.Value, value, ValueOf(value), set.FunctionName == "SetObjectPropertyByName"));
                     break;
                 default:
                     return false;
@@ -569,11 +625,12 @@ internal sealed partial class NodeExpansions
         var ours = nodes.Concat(assigns).Append(add).ToHashSet();
         if (values.Keys.Any(t => t.Output.Any(p => p.LinkedTo.Any(l => !ours.Contains(l.ParentNode))))) return false;
 
-        foreach (var (name, value, source) in setters)
+        foreach (var (name, value, source, isObject) in setters)
         {
             // By-name functions take any struct, enum or object: what's wired to them knows better.
             var type = Single(source) is { } wired && wired.PinType.PinCategory != PinType.Wildcard ? wired.PinType : source.PinType.PinCategory != PinType.Wildcard ? source.PinType : value.PinType;
             type.IsReference = false;
+            if (isObject && type.PinCategory == PinType.Class) type.PinCategory = PinType.Object; // an asset given as a constant doesn't say which it is
             var pin = In(name, type);
             pin.StoredValue = source.StoredValue;
             CopyValue(source, pin);

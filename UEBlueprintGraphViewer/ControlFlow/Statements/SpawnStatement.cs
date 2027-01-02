@@ -168,7 +168,7 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
                 call.Parameters[0] is EX_VariableBase)
             {
                 (string funcName, string outerName) = call.GetNameAndOuter();
-                if (outerName == "KismetSystemLibrary" && funcName.Starts("Set") && funcName.Ends("PropertyByName"))
+                if (outerName == "KismetSystemLibrary" && IsByNameSetter(funcName))
                 {
                     return AddExposedPin(context, call);
                 }
@@ -179,7 +179,7 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
                 finalCall.Parameters[0] is EX_VariableBase)
             {
                 (string funcName, string outerName) = finalCall.GetNameAndOuter();
-                if ((outerName == "KismetSystemLibrary" && funcName.Starts("Set") && funcName.Ends("PropertyByName")) || // structs
+                if ((outerName == "KismetSystemLibrary" && IsByNameSetter(funcName)) || // structs
                     (outerName == "KismetArrayLibrary" && funcName == "SetArrayPropertyByName") ||
                     (outerName == "BlueprintSetLibrary" && funcName == "SetSetPropertyByName") ||
                     (outerName == "BlueprintMapLibrary" && funcName == "SetMapPropertyByName"))
@@ -189,6 +189,10 @@ namespace UEBlueprintGraphViewer.ControlFlow.Statements
             }
             return false;
         }
+
+        /// <summary>KismetSystemLibrary's functions that set a variable with Expose on Spawn.</summary>
+        internal static bool IsByNameSetter(string function) =>
+            function.Starts("Set") && function.Ends("PropertyByName") || function == "SetCollisionProfileNameProperty";
 
         private static bool AddExposedPin(DecompilerContext context, EX_FinalFunction call)
         {

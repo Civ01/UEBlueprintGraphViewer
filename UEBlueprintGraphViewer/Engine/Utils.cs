@@ -233,7 +233,8 @@ namespace UEBlueprintGraphViewer.Engine
                     break;
                 case EX_TransformConst exp:
                     var (at, turned, scale) = (exp.Value.Translation, exp.Value.Rotation.Rotator(), exp.Value.Scale3D);
-                    value = $"{{T:X={Number(at.X)} Y={Number(at.Y)} Z={Number(at.Z)} R:P={Number(turned.Pitch)} Y={Number(turned.Yaw)} R={Number(turned.Roll)} S:X={Number(scale.X)} Y={Number(scale.Y)} Z={Number(scale.Z)}}}";
+                    static string Angle(float a) => Number(Math.Round(a, 4)); // it's stored as a quaternion: 90 comes back as 89.999992
+                    value = $"{{T:X={Number(at.X)} Y={Number(at.Y)} Z={Number(at.Z)} R:P={Angle(turned.Pitch)} Y={Angle(turned.Yaw)} R={Angle(turned.Roll)} S:X={Number(scale.X)} Y={Number(scale.Y)} Z={Number(scale.Z)}}}";
                     pinType = PinType.Transform;
                     break;
                 case EX_SoftObjectConst exp:
