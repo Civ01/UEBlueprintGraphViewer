@@ -162,6 +162,10 @@ namespace UEBlueprintGraphViewer.Decompiler
             if (GlobalContext.IsClearingTempVars)
                 NodeExpansions.ClearSingleUseTemps(Graph);
 
+            // A Select's temporaries can lie between a loop's nodes, which then only look like the macro once those are gone.
+            if (GlobalContext.IsParsingMacros && Graph.Nodes.Any(n => n is K2Node_TemporaryVariable))
+                Graph.ProcessMacros();
+
             GlobalContext.Enums.Apply(Graph.Nodes);
 
             // Connected ones are ordinary nodes: someone placed them, or they're the content of a macro of the game.

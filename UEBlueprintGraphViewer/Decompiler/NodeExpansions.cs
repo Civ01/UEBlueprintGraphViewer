@@ -82,7 +82,7 @@ internal sealed partial class NodeExpansions
         if (!reader.PinType.IsReference && reader.ParentNode is not K2Node_CallFunction { FunctionFlags: null }) return false;
         if (writers.Count == 0) return true;
         var assigns = writers.Select(w => (K2Node_AssignmentStatement) w.ParentNode).ToHashSet();
-        return (reader.ParentNode.ExecPin != null ? [reader.ParentNode] : ExecUsers(reader.ParentNode)).Any(n => AssignedJustBefore(n, assigns) != null);
+        return ExecUsers(reader.ParentNode).Any(n => AssignedJustBefore(n, assigns) != null);
     }
 
     private static bool IsWrite(GraphPin pin) => pin.ParentNode is K2Node_AssignmentStatement assign && assign.VariablePin == pin;
@@ -252,6 +252,7 @@ internal sealed partial class NodeExpansions
     /// <summary>
     /// A Select's index and constant options go through temporaries, set right before every node that uses the result, and
     /// the Select itself is repeated per use. A Select feeding another one goes through a chain of them. Puts the values back on the Select and merges the copies.
+    /// The same happens to a constant given by reference to a pure function (the Key of a map's Find) that several nodes use.
     /// </summary>
     private void SharedSelects()
     {
@@ -267,13 +268,14 @@ internal sealed partial class NodeExpansions
             var readers = temp.VarPin.LinkedTo.Where(p => !IsWrite(p)).ToList();
             // A lone use is handled by the general clean-up of single-use temporaries.
             if (writers.Count == 0 || readers.Count == 0 || writers.Count + readers.Count == 2 ||
-                !readers.All(r => r.ParentNode is K2Node_Select or K2Node_AssignmentStatement)) continue;
+                !readers.All(r => r.ParentNode is K2Node_Select or K2Node_AssignmentStatement || IsConstantByRef(r))) continue;
 
             var values = new Dictionary<GraphPin, GraphPin>();
             foreach (var reader in readers)
             {
                 var value = ExecUsers(reader.ParentNode).Select(user => AssignedJustBefore(user, writers)).ToList();
                 if (value.Count == 0 || value.Contains(null)) break;
+                if (IsConstantByRef(reader) && value.Any(v => v!.ValuePin.LinkedTo.Count > 0 || v.ValuePin.Value != value[0]!.ValuePin.Value)) break;
                 values[reader] = value[0]!.ValuePin;
             }
             if (values.Count != readers.Count) continue;
@@ -309,7 +311,7 @@ internal sealed partial class NodeExpansions
         var node = user;
         for (var guard = 0; guard < 256; guard++)
         {
-            var previous = Single(node.ExecPin)?.ParentNode;
+            var previous = Single(ExecInput(node))?.ParentNode;
             if (previous is K2Node_AssignmentStatement assign)
             {
                 if (writers.Contains(assign)) return assign;
@@ -320,13 +322,18 @@ internal sealed partial class NodeExpansions
         return null;
     }
 
+    /// <summary>Where the execution comes in. A macro's first one, which is the one its values are read for.</summary>
+    private static GraphPin? ExecInput(BPNode node) => node.ExecPin ?? node.Input.Find(p => p.PinType.PinCategory == PinType.exec);
+
+    private static bool IsConstantByRef(GraphPin pin) => pin.PinType.IsReference && pin.ParentNode is K2Node_CallFunction { Pure: true };
+
     private static bool WritesAnimData(BPNode node) =>
         node.Name.StartsWith("Set members in", StringComparison.Ordinal) && node.Name.EndsWith(":AnimBlueprintGeneratedMutableData", StringComparison.Ordinal);
 
     /// <summary>The executed nodes that evaluate a pure node, directly or through other pure nodes; an executed node itself.</summary>
     private static List<BPNode> ExecUsers(BPNode pure)
     {
-        if (pure.ExecPin != null) return [pure];
+        if (ExecInput(pure) != null) return [pure];
         var users = new List<BPNode>();
         var seen = new HashSet<BPNode> { pure };
         var queue = new Queue<BPNode>([pure]);
