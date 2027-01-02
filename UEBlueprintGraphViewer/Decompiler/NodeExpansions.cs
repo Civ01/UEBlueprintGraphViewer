@@ -65,6 +65,7 @@ internal sealed partial class NodeExpansions
             }
         }
         pass.ArrayTargets(); // now, as a Select's temporaries can be in the loop
+        pass.AddComponents(); // now, as what's left of the temporaries says which values belong to it
         graph.Nodes.RemoveAll(pass._removed.Contains);
     }
 
@@ -482,6 +483,105 @@ internal sealed partial class NodeExpansions
             foreach (var node in new[] { start, next, branch, less, add, get, length, index.ParentNode }) Remove(node);
             foreach (var source in sources) Prune(source);
         }
+    }
+
+    /// <summary>
+    /// UK2Node_AddComponent, UK2Node_AddComponentByClass. If the component has variables with Expose on Spawn: Add (deferred) → Set…PropertyByName for each → Finish Add Component
+    /// (FKismetCompilerUtilities::GenerateAssignmentNodes). Values passed by reference are assigned to a temporary right before.
+    /// </summary>
+    private void AddComponents()
+    {
+        foreach (var add in All<K2Node_CallFunction>())
+        {
+            if (add is K2Node_AddComponent || add.FunctionName is not (K2Node_AddComponent.Template or K2Node_AddComponent.ByClass) || add.OuterName != "/Script/Engine.Actor") continue;
+            if (add.ExecPin == null || add.ExecOutPin == null || add.Input.Find(p => p.PinName == "bDeferredFinish") is not { } deferred) continue;
+            var transform = add.Input.Find(p => p.PinName == "RelativeTransform");
+            var component = add.Output.Find(p => p != add.ExecOutPin);
+            if (transform == null || component == null) continue;
+
+            var exposed = new List<GraphPin>();
+            if (deferred.Value.Equals("true", StringComparison.OrdinalIgnoreCase) && !TakeIn(add, transform, component, exposed)) continue;
+
+            // The editor hides what's for the compiler. What finds the template is still needed for copying.
+            List<GraphPin> parms = add.FunctionName == K2Node_AddComponent.ByClass
+                ? add.Input.Where(p => p != add.ExecPin && p != deferred).ToList()
+                : add.Input.Where(p => p != add.ExecPin).ToList();
+            deferred.Value = "false";
+            foreach (var pin in parms.Where(p => p == deferred || p.PinName is "TemplateName" or "ComponentTemplateContext").Where(p => p.LinkedTo.Count == 0)) pin.HidePin();
+            parms.AddRange(exposed);
+            parms.Add(component);
+
+            var node = new K2Node_AddComponent(add, parms);
+            MoveLinks(add.ExecPin, node.ExecPin!);
+            MoveLinks(add.ExecOutPin, node.ExecOutPin!);
+            Replace([add], node, add);
+        }
+    }
+
+    /// <summary>Takes in what the compiler put behind a deferred Add: the variables' values become pins. False, and nothing changed, if it isn't exactly that.</summary>
+    private bool TakeIn(K2Node_CallFunction add, GraphPin transform, GraphPin component, List<GraphPin> exposed)
+    {
+        var values = new Dictionary<BPNode, GraphPin>(); // what a temporary has at this point
+        var assigns = new List<BPNode>();
+        var nodes = new List<BPNode>();
+        var setters = new List<(string Name, GraphPin Value, GraphPin Source)>();
+        K2Node_AssignmentStatement? before = null;
+        if (Single(transform)?.ParentNode is K2Node_TemporaryVariable temp)
+        {
+            before = AssignedJustBefore(add, temp.VarPin.LinkedTo.Where(IsWrite).Select(w => (K2Node_AssignmentStatement) w.ParentNode).ToHashSet());
+            if (before == null) return false;
+            assigns.Add(before);
+            values[temp] = before.ValuePin;
+        }
+        var placed = ValueOf(transform);
+
+        K2Node_CallFunction? finish = null;
+        for (var last = add.ExecOutPin!; finish == null;)
+        {
+            if (Single(last) is not { } next || Single(next) != last) return false;
+            switch (next.ParentNode)
+            {
+                case K2Node_AssignmentStatement assign when Single(assign.VariablePin)?.ParentNode is K2Node_TemporaryVariable variable:
+                    assigns.Add(assign);
+                    values[variable] = assign.ValuePin;
+                    break;
+                case K2Node_CallFunction { FunctionName: "FinishAddComponent" } call when Single(call.Input.Find(p => p.PinName == "Component")) == component:
+                    nodes.Add(finish = call);
+                    break;
+                case K2Node_CallFunction set when set.FunctionName.StartsWith("Set", StringComparison.Ordinal) && set.FunctionName.EndsWith("PropertyByName", StringComparison.Ordinal) &&
+                                                  set.Input.Where(p => p != set.ExecPin && p.PinName != "Target").ToList() is [var target, { LinkedTo.Count: 0 } name, var value] && Single(target) == component:
+                    nodes.Add(set);
+                    setters.Add((name.Value, value, ValueOf(value)));
+                    break;
+                default:
+                    return false;
+            }
+            last = next.ParentNode.ExecOutPin!;
+        }
+        // The temporaries are this node's alone.
+        var ours = nodes.Concat(assigns).Append(add).ToHashSet();
+        if (values.Keys.Any(t => t.Output.Any(p => p.LinkedTo.Any(l => !ours.Contains(l.ParentNode))))) return false;
+
+        foreach (var (name, value, source) in setters)
+        {
+            // By-name functions take any struct, enum or object: what's wired to them knows better.
+            var type = Single(source) is { } wired && wired.PinType.PinCategory != PinType.Wildcard ? wired.PinType : source.PinType.PinCategory != PinType.Wildcard ? source.PinType : value.PinType;
+            type.IsReference = false;
+            var pin = In(name, type);
+            pin.StoredValue = source.StoredValue;
+            CopyValue(source, pin);
+            exposed.Add(pin);
+        }
+        if (placed != transform) CopyValue(placed, transform);
+        Unlink(add.ExecOutPin!);
+        MoveLinks(finish.ExecOutPin!, add.ExecOutPin!);
+        var sources = nodes.Concat(assigns).SelectMany(n => n.Input).SelectMany(p => p.LinkedTo).Select(p => p.ParentNode).Distinct().ToList();
+        if (before != null) RemoveFromExec(before);
+        foreach (var node in nodes.Concat(assigns).Concat(values.Keys)) Remove(node);
+        foreach (var source in sources.Where(s => s != add)) Prune(source);
+        return true;
+
+        GraphPin ValueOf(GraphPin pin) => Single(pin)?.ParentNode is K2Node_TemporaryVariable variable && values.TryGetValue(variable, out var assigned) ? assigned : pin;
     }
 
     /// <summary>The comparison of a counter that a Branch, and nothing else, goes by.</summary>

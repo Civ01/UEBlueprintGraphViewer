@@ -15,6 +15,9 @@ public static partial class KnownFunctions
     // In the order of the parameters, the return value left out.
     private static readonly FrozenDictionary<string, string[]> Parameters = new Dictionary<string, string[]>
     {
+        ["Actor.AddComponent"] = ["TemplateName", "bManualAttachment", "RelativeTransform", "ComponentTemplateContext", "bDeferredFinish"],
+        ["Actor.AddComponentByClass"] = ["Class", "bManualAttachment", "RelativeTransform", "bDeferredFinish"],
+        ["Actor.FinishAddComponent"] = ["Component", "bManualAttachment", "RelativeTransform"],
         ["GameplayStatics.BeginDeferredActorSpawnFromClass"] = ["WorldContextObject", "ActorClass", "SpawnTransform", "CollisionHandlingOverride", "Owner", "TransformScaleMethod"],
         ["GameplayStatics.SpawnObject"] = ["ObjectClass", "Outer"],
         ["WidgetBlueprintLibrary.Create"] = ["WorldContextObject", "WidgetType", "OwningPlayer"],

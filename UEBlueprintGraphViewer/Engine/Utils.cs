@@ -232,7 +232,8 @@ namespace UEBlueprintGraphViewer.Engine
                     pinType = PinType.Rotator;
                     break;
                 case EX_TransformConst exp:
-                    value = exp.Value.ToString();
+                    var (at, turned, scale) = (exp.Value.Translation, exp.Value.Rotation.Rotator(), exp.Value.Scale3D);
+                    value = $"{{T:X={Number(at.X)} Y={Number(at.Y)} Z={Number(at.Z)} R:P={Number(turned.Pitch)} Y={Number(turned.Yaw)} R={Number(turned.Roll)} S:X={Number(scale.X)} Y={Number(scale.Y)} Z={Number(scale.Z)}}}";
                     pinType = PinType.Transform;
                     break;
                 case EX_SoftObjectConst exp:
@@ -287,7 +288,7 @@ namespace UEBlueprintGraphViewer.Engine
         }
 
         /// <summary>At most six decimals, as the editor writes them; the type's own text has three.</summary>
-        private static string Number(double value) => value.ToString("F6", System.Globalization.CultureInfo.InvariantCulture) is var text && text.EndsWith("000") ? text[..^3] : text;
+        private static string Number(double value) => (value + 0.0).ToString("F6", System.Globalization.CultureInfo.InvariantCulture) is var text && text.EndsWith("000") ? text[..^3] : text;
 
         public static bool IsCallFuncInstr(KismetExpression expr)
         {
