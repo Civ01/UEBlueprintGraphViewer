@@ -14,6 +14,7 @@ namespace UEBlueprintGraphViewer.Decompiler
         public int LocalsCount => _localVariables.Count;
         public void Create(string name, GraphPin pin)
         {
+            if (pin.IsOutput) pin.Variable ??= name;
             if (Find(name) is not {} v)
             {
                 _localVariables.Add(new LocalVar(name, pin));

@@ -166,7 +166,10 @@ namespace UEBlueprintGraphViewer.Decompiler
             if (GlobalContext.IsParsingMacros && Graph.Nodes.Any(n => n is K2Node_TemporaryVariable))
                 Graph.ProcessMacros();
 
-            GlobalContext.Enums.Apply(Graph.Nodes);
+            if (GlobalContext.IsClearingTempVars)
+                NodeExpansions.MergeCopies(Graph, message => _result.AddProblem(message, null, false));
+
+            GlobalContext.Enums.Apply(Graph.Nodes); // after merging: what a node is wired to tells its enums
 
             // Connected ones are ordinary nodes: someone placed them, or they're the content of a macro of the game.
             var loose = LeftoverTemps.Loose(Graph.Nodes);

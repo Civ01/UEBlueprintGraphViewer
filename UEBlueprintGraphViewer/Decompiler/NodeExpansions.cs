@@ -75,6 +75,40 @@ internal sealed partial class NodeExpansions
     }
 
     /// <summary>
+    /// A pure node is evaluated again for every node that uses it, each time into the same variable. Variables are named once per pin of a placed
+    /// node (FNetNameMapping::MakeValidName), so copies with the same one were one node. Getters have no variable: whether they were one isn't known.
+    /// </summary>
+    public static void MergeCopies(BPGraph graph, Action<string> onError)
+    {
+        var pass = new NodeExpansions(graph);
+        pass.Run(onError, pass.Copies);
+        graph.Nodes.RemoveAll(pass._removed.Contains);
+    }
+
+    private void Copies()
+    {
+        foreach (var copies in All<BPNode>().Where(IsPure).Select(n => (Node: n, n.Output.Find(p => p.Variable != null)?.Variable)).Where(n => n.Variable != null).GroupBy(n => n.Variable, n => n.Node))
+        {
+            var kept = new List<BPNode>();
+            foreach (var copy in copies)
+            {
+                if (_removed.Contains(copy)) continue;
+                if (kept.Find(n => IsCopy(copy, n)) is not { } first)
+                {
+                    kept.Add(copy);
+                    continue;
+                }
+                foreach (var (from, to) in copy.Output.Zip(first.Output)) MoveLinks(from, to);
+                Prune(copy);
+            }
+        }
+
+        static bool IsCopy(BPNode a, BPNode b) => a.NodeType == b.NodeType && a.Name == b.Name && a.Input.Count == b.Input.Count && a.Output.Count == b.Output.Count &&
+                                                  a.Output.Zip(b.Output).All(p => p.First.PinName == p.Second.PinName && p.First.Variable == p.Second.Variable) &&
+                                                  a.Input.Zip(b.Input).All(p => SameValue(p.First, p.Second));
+    }
+
+    /// <summary>
     /// The compiler makes such temporaries for a Select's inputs and for values passed by reference (set right before the
     /// call, or not at all for an empty default). In The Isle's 304 there is no other kind.
     /// </summary>
@@ -871,6 +905,7 @@ internal sealed partial class NodeExpansions
 
     private static void MoveLinks(GraphPin from, GraphPin to)
     {
+        if (to.IsOutput) to.Variable ??= from.Variable;
         var links = from.LinkedTo.ToList();
         Unlink(from);
         foreach (var other in links) Connect(to, other);

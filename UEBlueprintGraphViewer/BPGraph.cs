@@ -178,37 +178,20 @@ namespace UEBlueprintGraphViewer
                     }
                 }
 
-                found = true;
-                while (found)
-                {
-                    found = false;
-                    foreach (BPNode node in cluster.Where((o => o.Pure)))// || o.HeaderHidden)))
-                    {
-                        if (layers[node] != int.MinValue)
-                            continue;
-
-                        HashSet<BPNode> next = node.Output
-                            .SelectMany(o => o.LinkedTo)
-                            .Select(o => o.ParentNode)
-                            .ToHashSet();
-                        
-                        var nextl = next.Select((o=> layers[o]));
-                        if (nextl.Contains(int.MinValue))
-                        {
-                            nextl = nextl.Where(o => o != int.MinValue);
-                            found = true;
-                            //continue;
-                        }
-                        
-                        if (nextl.Any())
-                            layers[node] = nextl.Min() - 1;
-                        else
-                            layers[node] = 0;
-                    }
-                }
+                foreach (BPNode node in cluster.Where(o => o.Pure))
+                    PlacePure(node, []);
             }
 
             return layers;
+
+            // left of every node that uses it
+            int PlacePure(BPNode node, HashSet<BPNode> path)
+            {
+                if (layers[node] != int.MinValue || !node.Pure || !path.Add(node)) return layers[node];
+                var next = node.Output.SelectMany(o => o.LinkedTo).Select(o => o.ParentNode).Distinct().Select(o => PlacePure(o, path)).Where(o => o != int.MinValue).ToList();
+                path.Remove(node);
+                return layers[node] = next.Count > 0 ? next.Min() - 1 : 0;
+            }
         }
 
         public static bool IsEquals(BPGraph graph1, BPGraph graph2)

@@ -34,6 +34,9 @@ namespace UEBlueprintGraphViewer.Nodes
         /// <summary>What the editor stores for <see cref="Value"/> where it shows something else: an enum entry's internal name, or its number.</summary>
         public string? StoredValue;
 
+        /// <summary>For an output: the local variable the compiler writes it to. Each pin of a placed node has its own.</summary>
+        public string? Variable;
+
         public bool IsNameHidden;
         public bool IsHidden { get; private set; }
 
